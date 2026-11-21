@@ -29,6 +29,13 @@
       "when": 1793351706483,
       "tag": "0003_room_plan_classes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795239059517,
+      "tag": "0004_restrict_batch_coursework_read",
+      "breakpoints": true
     }
   ]
 }
