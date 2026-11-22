@@ -36,6 +36,13 @@
       "when": 1795239059517,
       "tag": "0004_restrict_batch_coursework_read",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795327309916,
+      "tag": "0005_restrict_course_plan_days_read",
+      "breakpoints": true
     }
   ]
 }
