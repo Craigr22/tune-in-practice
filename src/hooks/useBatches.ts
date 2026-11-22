@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
+import { cancelEmptyBatch } from "@/lib/batchLifecycle";
 
 export function useBatches() {
   return useQuery({
@@ -73,7 +74,8 @@ export function useSaveBatch() {
 export function useSetBatchActive() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, is_active }: { id: string; is_active: boolean }) => {
+    mutationFn: async ({ id, is_active, requireEmpty }: { id: string; is_active: boolean; requireEmpty?: boolean }) => {
+      if (!is_active && requireEmpty) return cancelEmptyBatch(id);
       const { error } = await supabase.from("batches").update({ is_active }).eq("id", id);
       if (error) throw error;
     },

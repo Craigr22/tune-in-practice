@@ -19,7 +19,7 @@ import { useEnrolmentHistory } from "@/hooks/useAttrition";
 import { attritionFor, attritionLine } from "@/lib/attrition";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Plus, Pencil, Users, Archive, RotateCcw } from "lucide-react";
+import { Plus, Pencil, Users, Archive, RotateCcw, Ban } from "lucide-react";
 import { toast } from "sonner";
 import BatchDetailDialog from "@/components/admin/BatchDetailDialog";
 import BatchFormDialog from "@/components/admin/BatchFormDialog";
@@ -51,6 +51,7 @@ type Row = {
   duration_min: number | null;
   batches: {
     id: string;
+    is_active: boolean;
     code: string | null;
     start_time: string;
     duration_min: number;
@@ -96,6 +97,7 @@ export default function AdminSchedule() {
   const [selectedSession, setSelectedSession] = useState<Row | null>(null);
   const [sessionEdit, setSessionEdit] = useState({ date: "", time: "", duration: 60 });
   const [openBatch, setOpenBatch] = useState<string | null>(null);
+  const [cancellingBatch, setCancellingBatch] = useState<any | null>(null);
   const [queryRange, setQueryRange] = useState(() => calendarQueryRange(null));
   const setActive = useSetBatchActive();
 
@@ -113,7 +115,7 @@ export default function AdminSchedule() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("sessions")
-        .select("id, batch_id, scheduled_date, status, start_time, duration_min, batches!inner(id, code, start_time, duration_min, teacher_id, instrument_id, location_id, teachers(name), instruments(name), locations(name))")
+        .select("id, batch_id, scheduled_date, status, start_time, duration_min, batches!inner(id, is_active, code, start_time, duration_min, teacher_id, instrument_id, location_id, teachers(name), instruments(name), locations(name))")
         .gte("scheduled_date", queryRange.start)
         .lte("scheduled_date", queryRange.end)
         .order("scheduled_date");
@@ -152,8 +154,9 @@ export default function AdminSchedule() {
     [classes],
   );
 
-  const events: Event[] = useMemo(() => sessions.map((s) => {
-    const b = s.batches!;
+  const events: Event[] = useMemo(() => sessions.filter((s) => s.batches && (s.batches.is_active || s.status === "completed")).map((s) => {
+    const b = s.batches;
+    if (!b) return {};
     // A session may override its class's usual time and length (from dragging).
     const { start, end } = sessionDateTimes(
       s.scheduled_date,
@@ -406,6 +409,11 @@ export default function AdminSchedule() {
                         >
                           {b.is_active ? <Archive className="w-4 h-4" /> : <RotateCcw className="w-4 h-4" />}
                         </Button>
+                        {b.is_active && b.enrolled === 0 && (
+                          <Button variant="ghost" size="icon" title="Cancel batch" aria-label={`Cancel ${b.code ?? "batch"}`} onClick={() => setCancellingBatch(b)}>
+                            <Ban className="w-4 h-4" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -442,6 +450,23 @@ export default function AdminSchedule() {
           </table>
         </div>
       )}
+
+      <Dialog open={!!cancellingBatch} onOpenChange={(open) => { if (!open && !setActive.isPending) setCancellingBatch(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Cancel {cancellingBatch?.code ?? "batch"}?</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground">Upcoming lessons will leave the calendar. Past lessons and student history are kept, and you can restore the batch later.</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={setActive.isPending} onClick={() => setCancellingBatch(null)}>Keep batch</Button>
+            <Button variant="destructive" disabled={setActive.isPending} onClick={() => {
+              if (!cancellingBatch) return;
+              setActive.mutate({ id: cancellingBatch.id, is_active: false, requireEmpty: true }, {
+                onSuccess: () => { toast.success("Batch cancelled"); setCancellingBatch(null); },
+                onError: (error) => toast.error(error.message),
+              });
+            }}>{setActive.isPending ? "Cancelling…" : "Cancel batch"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!selectedSession} onOpenChange={(o) => !o && setSelectedSession(null)}>
         <DialogContent>
