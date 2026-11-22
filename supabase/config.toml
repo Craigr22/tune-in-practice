@@ -13,3 +13,7 @@ verify_jwt = false
 
 [functions.website-razorpay-webhook]
 verify_jwt = false
+
+# Meta delivers WhatsApp messages here; it carries its own signature, not a login.
+[functions.whatsapp-webhook]
+verify_jwt = false

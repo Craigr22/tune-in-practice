@@ -7,6 +7,7 @@ import { usePeopleDatabase } from "@/hooks/usePeopleDatabase";
 import PersonPanel from "@/components/admin/database/PersonPanel";
 import ImportDialog from "@/components/admin/database/ImportDialog";
 import AddEnquiryDialog from "@/components/admin/database/AddEnquiryDialog";
+import WhatsAppConnect from "@/components/admin/database/WhatsAppConnect";
 
 type View = "all" | "students" | "enquiries" | "due" | "former";
 const SHOW = 100;
@@ -80,7 +81,8 @@ export default function Database() {
           <p className="text-sm text-muted-foreground">Every student, and everyone who has asked about lessons.</p>
         </div>
         {ready && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <WhatsAppConnect />
             <ImportDialog enquiries={enquiries} students={students} />
             <AddEnquiryDialog />
           </div>

@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { messageText, readWebhook } from "../../supabase/functions/_shared/whatsappEvents";
+
+const BIZ = "919820000000";
+const meta = { display_phone_number: BIZ, phone_number_id: "PNID" };
+const hook = (field: string, value: Record<string, unknown>) => ({
+  object: "whatsapp_business_account",
+  entry: [{ id: "WABA1", changes: [{ field, value: { messaging_product: "whatsapp", metadata: meta, ...value } }] }],
+});
+
+describe("readWebhook", () => {
+  it("reads a message someone sent, with their WhatsApp name", () => {
+    const news = readWebhook(hook("messages", {
+      contacts: [{ wa_id: "919811112222", profile: { name: "Asha" } }],
+      messages: [{ from: "919811112222", id: "wamid.1", timestamp: "1763800000", type: "text", text: { body: "Fees for ukulele?" } }],
+    }));
+    expect(news.messages).toEqual([expect.objectContaining({
+      wamid: "wamid.1", direction: "in", contact_phone: "919811112222", contact_name: "Asha",
+      body: "Fees for ukulele?", source: "live", phone_number_id: "PNID",
+      sent_at: new Date(1763800000 * 1000).toISOString(),
+    })]);
+  });
+
+  it("ignores delivery receipts, which carry no messages", () => {
+    expect(readWebhook(hook("messages", { statuses: [{ id: "wamid.1", status: "read" }] })).messages).toEqual([]);
+  });
+
+  it("reads a reply sent from the Business app as going out to the contact", () => {
+    const news = readWebhook(hook("smb_message_echoes", {
+      message_echoes: [{ from: BIZ, to: "919811112222", id: "wamid.2", timestamp: "1763800100", type: "text", text: { body: "₹750 a class" } }],
+    }));
+    expect(news.messages[0]).toMatchObject({ direction: "out", contact_phone: "919811112222", body: "₹750 a class" });
+  });
+
+  it("reads past chats in both directions, using the thread for the contact", () => {
+    const news = readWebhook(hook("history", {
+      history: [{ metadata: { phase: 0 }, threads: [{ id: "919833334444", messages: [
+        { from: "919833334444", id: "h1", timestamp: "1700000000", type: "text", text: { body: "Hi" } },
+        { from: BIZ, id: "h2", timestamp: "1700000100", type: "image", image: { caption: "Our room" } },
+      ] }] }],
+    }));
+    expect(news.messages.map((m) => [m.direction, m.contact_phone, m.body, m.source])).toEqual([
+      ["in", "919833334444", "Hi", "history"],
+      ["out", "919833334444", "Our room", "history"],
+    ]);
+  });
+
+  it("reads the phone's contacts and skips removed ones", () => {
+    const news = readWebhook(hook("smb_app_state_sync", { state_sync: [
+      { type: "contact", action: "add", contact: { full_name: "Ravi K", phone_number: "+91 98111 55555" } },
+      { type: "contact", action: "remove", contact: { full_name: "Old", phone_number: "9811166666" } },
+    ] }));
+    expect(news.contacts).toEqual([{ phone_key: "9811155555", phone: "919811155555", name: "Ravi K" }]);
+  });
+
+  it("notes a disconnection against the business account", () => {
+    expect(readWebhook(hook("account_update", { event: "PARTNER_REMOVED" })).disconnected).toEqual(["WABA1"]);
+    expect(readWebhook(hook("account_update", { event: "VERIFIED_ACCOUNT" })).disconnected).toEqual([]);
+  });
+
+  it("survives junk", () => {
+    expect(readWebhook(null)).toEqual({ messages: [], contacts: [], disconnected: [] });
+    expect(readWebhook({ entry: [{ changes: [{ field: "messages", value: { messages: [{ type: "text" }] } }] }] }).messages).toEqual([]);
+  });
+});
+
+describe("messageText", () => {
+  it("names a message that has no words", () => {
+    expect(messageText({ type: "audio", audio: {} })).toBe("[audio]");
+    expect(messageText({ type: "reaction", reaction: { emoji: "👍" } })).toBe("👍");
+  });
+});

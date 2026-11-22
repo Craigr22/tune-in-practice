@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ENQUIRY_STATUSES, KIND_LABEL, whatsappLink, type EnquiryStatus, type Person } from "@/lib/people";
 import { useEnquiryActivity, useLogContact, useMakeStudent, useUpdateEnquiry } from "@/hooks/usePeopleDatabase";
+import { useWhatsAppMessages } from "@/hooks/useWhatsApp";
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const KIND_TEXT: Record<string, string> = { call: "Called", whatsapp: "WhatsApp", note: "Note", status: "Status" };
@@ -16,6 +17,7 @@ export default function PersonPanel({ person, onClose }: { person: Person | null
   const e = person?.enquiry ?? null;
   const s = person?.student ?? null;
   const { data: activity = [] } = useEnquiryActivity(e?.id);
+  const { data: messages = [] } = useWhatsAppMessages(person?.phone);
   const update = useUpdateEnquiry();
   const log = useLogContact();
   const makeStudent = useMakeStudent();
@@ -126,6 +128,23 @@ export default function PersonPanel({ person, onClose }: { person: Person | null
             Classes, payments and logins for students are managed in{" "}
             <Link to="/admin/people" className="underline">People</Link> and <Link to="/admin/schedule" className="underline">Schedule</Link>.
           </p>
+        )}
+
+        {/* Copies of the WhatsApp chat, once the number is connected. Oldest at the top, like the app. */}
+        {messages.length > 0 && (
+          <div className="mt-6 border-t pt-5">
+            <div className="text-sm font-medium mb-2">WhatsApp{messages.length === 100 ? " (latest 100)" : ""}</div>
+            <ul className="space-y-1.5 text-sm max-h-96 overflow-y-auto">
+              {[...messages].reverse().map((m) => (
+                <li key={m.id} className={`flex ${m.direction === "out" ? "justify-end" : ""}`}>
+                  <div className={`max-w-[85%] rounded-lg px-3 py-1.5 ${m.direction === "out" ? "bg-primary/10" : "bg-muted"}`}>
+                    <div className="whitespace-pre-line break-words">{m.body ?? `[${m.kind}]`}</div>
+                    <div className="text-[10px] text-muted-foreground text-right">{when(m.sent_at)}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {e && activity.length > 0 && (
