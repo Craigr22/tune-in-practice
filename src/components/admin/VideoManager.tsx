@@ -7,8 +7,15 @@ import {
   useDeleteCourseVideo,
   useSetVideoOrder,
   useSignedVideoUrls,
+  useReplaceCourseVideo,
+  useVideoArchive,
+  useRestoreArchivedVideo,
+  useDeleteArchivedVideo,
+  type ArchivedVideo,
   type CourseVideo,
 } from "@/hooks/useCourseVideos";
+import { useCoursePlanDays } from "@/hooks/useCoursePlan";
+import { usageLabel, videoUsage } from "@/lib/videoUsage";
 import { useCatalogSongs, type Instrument } from "@/hooks/useSongCatalog";
 import { isAudioPath, type MediaKind } from "@/hooks/useCourseVideos";
 import { Button } from "@/components/ui/button";
@@ -26,7 +33,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Film, Upload, Trash2, ExternalLink, Pencil, Check, X, ChevronUp, ChevronDown } from "lucide-react";
+import { Film, Upload, Trash2, ExternalLink, Pencil, Check, X, ChevronUp, ChevronDown, RefreshCw, RotateCcw, Archive } from "lucide-react";
 import { toast } from "sonner";
 
 const MAX_MB = 1024;
@@ -54,15 +61,35 @@ export default function VideoManager({
     () => allMedia.filter((v) => (isTracks ? v.kind === "track" : v.kind !== "track")),
     [allMedia, isTracks],
   );
-  const { data: urls = {} } = useSignedVideoUrls(videos.map((v) => v.storage_path));
+  const { data: planDays = [] } = useCoursePlanDays(instrument);
+  const used = useMemo(() => videoUsage(planDays), [planDays]);
+  const [filter, setFilter] = useState<"all" | "used" | "unused">("all");
+  const shown = useMemo(
+    () => (filter === "all" ? videos : videos.filter((v) => used.has(v.id) === (filter === "used"))),
+    [videos, used, filter],
+  );
+  // Archived files of the clips in this library, newest first.
+  const { data: allArchived } = useVideoArchive(instrument);
+  const archived = useMemo(() => {
+    const ids = new Set(videos.map((v) => v.id));
+    return (allArchived ?? []).filter((a) => ids.has(a.video_id));
+  }, [allArchived, videos]);
+  const { data: urls = {} } = useSignedVideoUrls([
+    ...videos.map((v) => v.storage_path),
+    ...archived.map((a) => a.storage_path),
+  ]);
   const songs = useCatalogSongs(instrument);
   const upload = useUploadCourseVideo();
   const update = useUpdateCourseVideo();
   const del = useDeleteCourseVideo();
   const setOrder = useSetVideoOrder();
+  const replace = useReplaceCourseVideo();
+  const restore = useRestoreArchivedVideo();
+  const purge = useDeleteArchivedVideo();
   // Positions live in a column added by migration; until it lands there is
   // nothing to swap, so don't offer a control that can't work.
-  const canReorder = videos.length > 1 && videos.every((v) => typeof v.sort_order === "number");
+  // Moving within a filtered list would be ambiguous, so it's the full list only.
+  const canReorder = filter === "all" && videos.length > 1 && videos.every((v) => typeof v.sort_order === "number");
 
   /** Move a clip within its library. Positions are stored, so this sticks. */
   const move = async (index: number, delta: number) => {
@@ -82,7 +109,11 @@ export default function VideoManager({
   const [songId, setSongId] = useState<string>("none");
   const [file, setFile] = useState<File | null>(null);
   const [confirmDel, setConfirmDel] = useState<CourseVideo | null>(null);
-  const [preview, setPreview] = useState<CourseVideo | null>(null);
+  const [preview, setPreview] = useState<{ title: string; storage_path: string } | null>(null);
+  /** The clip whose file is being replaced; null for a fresh upload. */
+  const [replacing, setReplacing] = useState<CourseVideo | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState<ArchivedVideo | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
@@ -92,12 +123,20 @@ export default function VideoManager({
   const songTitle = (id: string | null) => songs.find((s) => s.id === id)?.title;
 
   const resetForm = () => {
+    setReplacing(null);
     setTitle("");
     setSongId("none");
     setFile(null);
     setProgress(null);
     abortRef.current = null;
     if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const startReplace = (video: CourseVideo) => {
+    resetForm();
+    setReplacing(video);
+    setTitle(video.title);
+    setFormOpen(true);
   };
 
   const startEdit = (video: CourseVideo) => {
@@ -135,16 +174,21 @@ export default function VideoManager({
     abortRef.current = controller;
     setProgress(0);
     try {
-      await upload.mutateAsync({
-        kind,
-        instrument,
-        file,
-        title: title.trim(),
-        song_id: songId === "none" ? null : songId,
-        onProgress: setProgress,
-        signal: controller.signal,
-      });
-      toast.success("Video uploaded");
+      if (replacing) {
+        await replace.mutateAsync({ video: replacing, file, title: title.trim(), onProgress: setProgress, signal: controller.signal });
+        toast.success(`Replaced. The old ${noun} is in Archived.`);
+      } else {
+        await upload.mutateAsync({
+          kind,
+          instrument,
+          file,
+          title: title.trim(),
+          song_id: songId === "none" ? null : songId,
+          onProgress: setProgress,
+          signal: controller.signal,
+        });
+        toast.success("Video uploaded");
+      }
       setFormOpen(false);
       resetForm();
     } catch (e: any) {
@@ -158,6 +202,28 @@ export default function VideoManager({
   };
 
   const cancelUpload = () => abortRef.current?.abort();
+  const busy = upload.isPending || replace.isPending;
+
+  const doRestore = async (a: ArchivedVideo) => {
+    try {
+      await restore.mutateAsync({ archived: a, instrument });
+      toast.success(`Put back. The ${noun} it replaced is now in Archived.`);
+    } catch (e: any) {
+      toast.error(e.message ?? "Couldn't put it back");
+    }
+  };
+
+  const doPurge = async () => {
+    if (!confirmPurge) return;
+    try {
+      await purge.mutateAsync({ archived: confirmPurge, instrument });
+      toast.success("Deleted for good");
+    } catch (e: any) {
+      toast.error(e.message ?? "Couldn't delete it");
+    }
+    setConfirmPurge(null);
+  };
+  const liveTitle = (id: string) => videos.find((v) => v.id === id)?.title ?? "";
 
   const doDelete = async () => {
     if (!confirmDel) return;
@@ -184,10 +250,27 @@ export default function VideoManager({
             {videos.length ? ` · ${videos.length} uploaded` : ""}.
           </p>
         </div>
-        <Button size="sm" onClick={() => setFormOpen(true)}>
+        <Button size="sm" onClick={() => { resetForm(); setFormOpen(true); }}>
           <Upload className="w-4 h-4 mr-1" /> Upload {noun}
         </Button>
       </div>
+      {videos.length > 0 && (
+        <div className="flex flex-wrap gap-1 px-4 py-2 border-b text-xs">
+          {([
+            ["all", `All ${videos.length}`],
+            ["used", `In the course ${videos.filter((v) => used.has(v.id)).length}`],
+            ["unused", `Not used ${videos.filter((v) => !used.has(v.id)).length}`],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setFilter(key)}
+              className={`px-2.5 py-1 rounded-full border ${filter === key ? "bg-primary text-primary-foreground border-primary" : "hover:bg-muted"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="px-4 py-6 text-sm text-muted-foreground">Loading…</div>
@@ -197,16 +280,22 @@ export default function VideoManager({
         </div>
       ) : (
         <div className="divide-y">
-          {videos.map((v, i) => (
-            <div key={v.id} className="flex items-center gap-3 px-4 py-2.5">
+          {shown.length === 0 && (
+            <div className="px-4 py-6 text-center text-muted-foreground text-sm">
+              {filter === "used" ? `No ${noun}s are in the course plan yet.` : `Every ${noun} is used in the course.`}
+            </div>
+          )}
+          {shown.map((v, i) => (
+            // On a phone the buttons drop to their own line, so the title stays readable.
+            <div key={v.id} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
               <button
                 onClick={() => setPreview(v)}
-                className="w-24 h-14 rounded-md bg-black/80 grid place-items-center shrink-0 hover:opacity-80"
+                className="w-16 h-10 sm:w-24 sm:h-14 rounded-md bg-black/80 grid place-items-center shrink-0 hover:opacity-80"
                 title="Preview"
               >
                 <span className="text-white text-lg">{isAudioPath(v.storage_path) ? "♪" : "▶"}</span>
               </button>
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-[calc(100%-5rem)] sm:min-w-0">
                 {editingId === v.id ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
@@ -238,6 +327,9 @@ export default function VideoManager({
                   {songTitle(v.song_id) ? `🎵 ${songTitle(v.song_id)} · ` : ""}
                   {new Date(v.created_at).toLocaleDateString()}
                 </div>
+                <div className={`text-xs truncate ${used.has(v.id) ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground/70"}`}>
+                  {used.has(v.id) ? `In the course: ${usageLabel(used.get(v.id))}` : usageLabel(undefined)}
+                </div>
               </div>
               {urls[v.storage_path] && (
                 <a
@@ -259,10 +351,13 @@ export default function VideoManager({
               </Button>
               <Button
                 variant="ghost" size="icon" title="Move down"
-                disabled={!canReorder || i === videos.length - 1 || setOrder.isPending}
+                disabled={!canReorder || i === shown.length - 1 || setOrder.isPending}
                 onClick={() => move(i, 1)}
               >
                 <ChevronDown className="w-4 h-4" />
+              </Button>
+              <Button variant="ghost" size="icon" title={`Replace with a new ${noun}`} onClick={() => startReplace(v)}>
+                <RefreshCw className="w-4 h-4" />
               </Button>
               <Button variant="ghost" size="icon" title="Edit title" onClick={() => startEdit(v)}>
                 <Pencil className="w-4 h-4" />
@@ -275,22 +370,70 @@ export default function VideoManager({
         </div>
       )}
 
+      {/* Files that were replaced. Kept until deleted for good, never shown to students. */}
+      {archived.length > 0 && (
+        <div className="border-t">
+          <button
+            onClick={() => setShowArchive((o) => !o)}
+            className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-muted-foreground hover:bg-muted/40"
+          >
+            <Archive className="w-4 h-4" /> Archived ({archived.length})
+            <ChevronDown className={`w-4 h-4 ml-auto transition-transform ${showArchive ? "rotate-180" : ""}`} />
+          </button>
+          {showArchive && (
+            <div className="divide-y bg-muted/20">
+              {archived.map((a) => (
+                <div key={a.id} className="flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+                  <button
+                    onClick={() => setPreview(a)}
+                    className="w-16 h-10 rounded-md bg-black/60 grid place-items-center shrink-0 hover:opacity-80"
+                    title="Preview"
+                  >
+                    <span className="text-white">{isAudioPath(a.storage_path) ? "♪" : "▶"}</span>
+                  </button>
+                  <div className="flex-1 min-w-[calc(100%-5rem)] sm:min-w-0">
+                    <div className="text-sm truncate">{a.title}</div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      Replaced {new Date(a.archived_at).toLocaleDateString()}
+                      {liveTitle(a.video_id) ? ` · now “${liveTitle(a.video_id)}”` : ""}
+                    </div>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => doRestore(a)} disabled={restore.isPending}>
+                    <RotateCcw className="w-3.5 h-3.5 mr-1" /> Put back
+                  </Button>
+                  <Button variant="ghost" size="icon" title="Delete for good" onClick={() => setConfirmPurge(a)}>
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Upload dialog */}
       {/* Don't let a stray click outside dismiss the dialog mid-transfer. */}
       <Dialog
         open={formOpen}
-        onOpenChange={(o) => { if (!o && !upload.isPending) { setFormOpen(false); resetForm(); } }}
+        onOpenChange={(o) => { if (!o && !busy) { setFormOpen(false); resetForm(); } }}
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Upload {noun}</DialogTitle>
+            <DialogTitle>{replacing ? `Replace “${replacing.title}”` : `Upload ${noun}`}</DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
+            {replacing && (
+              <p className="text-sm text-muted-foreground">
+                The new file takes this {noun}'s place everywhere
+                {used.has(replacing.id) ? ` (${usageLabel(used.get(replacing.id))})` : ""}, with the same song, notes and
+                position. The old file moves to Archived, where you can put it back.
+              </p>
+            )}
             <div>
               <Label>Title</Label>
               <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Island strum walkthrough" />
             </div>
-            <div>
+            {!replacing && <div>
               <Label>Attach to song (optional)</Label>
               <Select value={songId} onValueChange={setSongId}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -301,7 +444,7 @@ export default function VideoManager({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
+            </div>}
             <div>
               <Label>
                 {isTracks ? "Audio or video file" : "Video file"}
@@ -323,7 +466,7 @@ export default function VideoManager({
             </div>
 
             {/* Progress — large files over school wifi need to show they're alive. */}
-            {upload.isPending && (
+            {busy && (
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="font-medium">
@@ -347,15 +490,15 @@ export default function VideoManager({
             )}
           </div>
           <DialogFooter>
-            {upload.isPending ? (
+            {busy ? (
               <Button variant="outline" onClick={cancelUpload}>Cancel upload</Button>
             ) : (
               <Button variant="outline" onClick={() => { setFormOpen(false); resetForm(); }}>
                 Cancel
               </Button>
             )}
-            <Button onClick={doUpload} disabled={upload.isPending}>
-              {upload.isPending ? `Uploading… ${progress ?? 0}%` : "Upload"}
+            <Button onClick={doUpload} disabled={busy}>
+              {busy ? `Uploading… ${progress ?? 0}%` : replacing ? "Replace" : "Upload"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -396,13 +539,42 @@ export default function VideoManager({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{confirmDel?.title}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the video file and its entry. Students will no longer see it.
+              {confirmDel && used.has(confirmDel.id) ? (
+                <>
+                  It's in the course on {usageLabel(used.get(confirmDel.id), 99)}, and will disappear from those days.
+                  To swap in a new version instead, use Replace.{" "}
+                </>
+              ) : null}
+              This permanently removes the file, its entry and any archived versions. Students will no longer see it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
+            {confirmDel && used.has(confirmDel.id) && (
+              <Button variant="outline" onClick={() => { const v = confirmDel; setConfirmDel(null); startReplace(v); }}>
+                Replace instead
+              </Button>
+            )}
             <AlertDialogAction onClick={doDelete} className="bg-destructive text-destructive-foreground">
               Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete an archived file for good */}
+      <AlertDialog open={!!confirmPurge} onOpenChange={(o) => !o && setConfirmPurge(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{confirmPurge?.title}” for good?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This archived file will be removed permanently and can't be put back. The current version isn't affected.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={doPurge} className="bg-destructive text-destructive-foreground">
+              Delete for good
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
