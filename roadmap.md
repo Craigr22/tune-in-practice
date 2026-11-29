@@ -1,12 +1,13 @@
 # Project Roadmap
 
 ## Pending
-- [ ] Connect WhatsApp sending, trial numbers, recipient limits, and stored-message replies.
-- [ ] Prepare the approved site upgrade for live incoming WhatsApp messages.
-- [ ] Verify trial delivery. Waiting on: a valid trial recipient phone number.
+- [ ] Enable live incoming WhatsApp messages. Waiting on: execution of the prepared site upgrade through the platform approval gate.
+- [ ] Verify trial recipient delivery. Meta accepted the message to the supplied trial number; waiting on delivery callbacks or recipient confirmation.
 - [ ] Set up custom SMTP sender for auth emails (admin invites, magic links, password resets). Waiting on: domain the user owns and DNS access.
 
 ## Done
+- [x] Connect BAM WhatsApp sending, trial numbers, recipient limits, and stored-message replies; verify trial acceptance and saved record.
+- [x] Prepare the site-upgrade scope for live incoming WhatsApp messages.
 - [x] Room efficiency page filled from the class & teacher workbook (separate timetable, not portal students)
 - [x] Lovable Cloud backend enabled
 - [x] Schema + RLS for students, teachers, batches, coursework, schedule, finance, videos

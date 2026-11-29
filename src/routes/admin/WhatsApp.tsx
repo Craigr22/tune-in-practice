@@ -9,9 +9,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { COURSES, ENQUIRY_STATUSES, KIND_LABEL, statusLabel, type Person } from "@/lib/people";
 import { usePeopleDatabase } from "@/hooks/usePeopleDatabase";
-import { useBroadcastFailures, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
+import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { useWhatsAppStatus, useBroadcastFailures, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
 import { fill, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
-import { recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
+import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
 
 type View = "all" | "students" | "enquiries" | "former";
 const SHOW = 200;
@@ -31,6 +33,11 @@ export default function WhatsApp() {
   const { people, loading } = usePeopleDatabase();
   const templatesQ = useWhatsAppTemplates();
   const send = useSendTemplate();
+  const connection = useWhatsAppStatus();
+  const [mode, setMode] = useState("selection");
+  const [sendCount, setSendCount] = useState("");
+  const [trialPhone, setTrialPhone] = useState("");
+  const [trialName, setTrialName] = useState("");
 
   /* ---------- the template and its blanks ---------- */
   const templates = templatesQ.data?.templates ?? [];
@@ -92,7 +99,14 @@ export default function WhatsApp() {
 
   const chosen = useMemo(() => people.filter((p) => picked.has(p.key)), [people, picked]);
   const plan = useMemo(() => recipientsFor(chosen, rules), [chosen, rules]);
-  const sample = plan.recipients[0];
+  const trialValues = Object.fromEntries(Object.entries(rules).map(([k, rule]) => [k,
+    rule.source === "first" ? trialName.trim().split(/\s+/)[0] || rule.text.trim()
+    : rule.source === "name" || rule.source === "parent" ? trialName.trim() || rule.text.trim()
+    : rule.text.trim()]));
+  const recipients = mode === "trial"
+    ? toWhatsAppNumber(trialPhone) ? [{ name: trialName.trim() || "Trial recipient", phone: trialPhone, student_id: null, enquiry_id: null, values: trialValues }] : []
+    : limitRecipients(plan.recipients, sendCount === "" ? null : Number(sendCount));
+  const sample = recipients[0];
   const header = template?.components.find((c) => c.type === "HEADER")?.text;
   const body = template?.components.find((c) => c.type === "BODY")?.text;
   const footer = template?.components.find((c) => c.type === "FOOTER")?.text;
@@ -101,9 +115,9 @@ export default function WhatsApp() {
   const blockers = [
     !template && "Choose a template",
     template && vars.some((v) => rules[v]?.source === "fixed" && !rules[v]?.text.trim()) && "Fill in the text for every blank",
-    template && plan.missing.size > 0 && `Some people have nothing for ${[...plan.missing.keys()].map((k) => `{{${k}}}`).join(", ")} — add what to use instead`,
-    !plan.recipients.length && "Tick the people to send to",
-    plan.recipients.length > MAX && `Send to at most ${MAX} people at a time`,
+    template && recipients.some((r) => vars.some((v) => !r.values[v]?.trim())) && "Fill every blank for the selected recipients",
+    !recipients.length && (mode === "trial" ? "Enter a valid trial phone number" : "Tick people and choose a valid send count"),
+    recipients.length > MAX && `Send to at most ${MAX} people at a time`,
   ].filter(Boolean) as string[];
 
   const [confirm, setConfirm] = useState(false);
@@ -112,24 +126,29 @@ export default function WhatsApp() {
     setConfirm(false);
     if (!template) return;
     try {
-      const r = await send.mutateAsync({ template, recipients: plan.recipients });
+      const r = await send.mutateAsync({ template, recipients });
       setResult(r);
-      if (r.failed.length) toast.error(`Sent to ${r.sent}; ${r.failed.length} didn't go`);
-      else toast.success(`Sent to ${r.sent} ${r.sent === 1 ? "person" : "people"}`);
-      setPicked(new Set());
+      if (r.warning) toast.warning(r.warning);
+      if (r.failed.length) toast.error(`Meta accepted ${r.sent}; ${r.failed.length} failed`);
+      else toast.success(`Meta accepted ${r.sent} message${r.sent === 1 ? "" : "s"}; delivery not yet confirmed`);
+      if (mode === "selection") {
+        const processed = new Set(recipients.map((r) => toWhatsAppNumber(r.phone)));
+        setPicked(new Set(chosen.filter((p) => !processed.has(toWhatsAppNumber(p.phone))).map((p) => p.key)));
+      }
     } catch (e: any) {
       toast.error(e?.message ?? "Couldn't send");
     }
   };
 
   const tab = (v: View, label: string) => (
-    <button
+    <Button
+      variant={view === v ? "default" : "ghost"}
       key={v}
       onClick={() => { setView(v); setLimit(SHOW); }}
       className={`px-3 py-1.5 text-sm rounded-md ${view === v ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
     >
       {label}
-    </button>
+    </Button>
   );
   const select = "border rounded-md h-10 px-2 bg-background text-sm";
   const missingSettings = templatesQ.data?.missing ?? [];
@@ -138,12 +157,17 @@ export default function WhatsApp() {
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold">WhatsApp</h1>
-        <p className="text-sm text-muted-foreground">Send an approved template to a group of people from the Database.</p>
+        {connection.data?.phone && <p className="text-sm text-muted-foreground">{connection.data.phone.verified_name} · {connection.data.phone.display_phone_number} · {connection.data.phone.status}</p>}
+        {connection.isError && <p className="text-sm text-destructive">{(connection.error as Error).message}</p>}
       </div>
 
+      <Tabs defaultValue="broadcasts">
+      <TabsList><TabsTrigger value="broadcasts">Broadcasts</TabsTrigger><TabsTrigger value="messages">Messages</TabsTrigger></TabsList>
+      <TabsContent value="messages"><WhatsAppInbox /></TabsContent>
+      <TabsContent value="broadcasts" className="space-y-6">
       {missingSettings.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 text-sm">
-          Sending isn't set up yet: {missingSettings.join(", ")} still need adding as secrets in Lovable Cloud.
+        <div className="border bg-muted p-4 text-sm">
+          BAM’s WhatsApp connection is not ready for sending.
         </div>
       )}
       {templatesQ.isError && (
@@ -152,8 +176,9 @@ export default function WhatsApp() {
         </div>
       )}
 
+      {templatesQ.isSuccess && !usable.length && <p className="text-sm text-muted-foreground">No approved templates yet. Meta is reviewing the trial template; approval can take up to 48 hours.</p>}
       {/* 1 · the template */}
-      <section className="rounded-lg border p-4 space-y-4">
+      <section className="border-t pt-4 space-y-4">
         <div className="font-medium">1 · Template</div>
         <select value={chosenKey} onChange={(e) => setChosenKey(e.target.value)} className={`${select} w-full max-w-md`} disabled={templatesQ.isLoading}>
           <option value="">{templatesQ.isLoading ? "Loading templates…" : usable.length ? "Choose a template" : "No approved templates yet"}</option>
@@ -196,12 +221,23 @@ export default function WhatsApp() {
         )}
       </section>
 
+      <Tabs value={mode} onValueChange={setMode}>
+        <TabsList><TabsTrigger value="selection">Selected people</TabsTrigger><TabsTrigger value="trial">Trial number</TabsTrigger></TabsList>
+      </Tabs>
+      {mode === "trial" && <section className="border-t pt-4 space-y-3">
+        <h2 className="font-medium">Trial recipient</h2>
+        <div className="flex flex-wrap gap-3">
+          <Input aria-label="Trial phone number" placeholder="Phone with country code" value={trialPhone} maxLength={30} onChange={(e) => setTrialPhone(e.target.value)} className="max-w-xs" />
+          <Input aria-label="Trial recipient name" placeholder="Name (optional)" value={trialName} maxLength={255} onChange={(e) => setTrialName(e.target.value)} className="max-w-xs" />
+        </div>
+      </section>}
+      {mode === "selection" && <>
       {/* 2 · the people */}
-      <section className="rounded-lg border p-4 space-y-3">
+      <section className="border-t pt-4 space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="font-medium">2 · People</div>
           <div className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{plan.recipients.length.toLocaleString()}</span> will get it
+            <span className="font-medium text-foreground">{plan.recipients.length.toLocaleString()}</span> selected numbers
             {plan.shared > 0 && ` · ${plan.shared} share a number with someone ticked`}
             {picked.size > 0 && <> · <button className="underline" onClick={() => setPicked(new Set())}>untick everyone</button></>}
           </div>
@@ -266,11 +302,17 @@ export default function WhatsApp() {
         )}
       </section>
 
+      <div className="flex flex-wrap items-center gap-3">
+        <label htmlFor="send-count" className="text-sm font-medium">Send to the first</label>
+        <Input id="send-count" type="number" min={1} max={Math.min(MAX, plan.recipients.length)} value={sendCount} placeholder="All selected" className="w-36" onChange={(e) => setSendCount(e.target.value)} />
+        <span className="text-sm text-muted-foreground">of {plan.recipients.length.toLocaleString()} selected numbers, in list order</span>
+      </div>
+      </>}
       {/* 3 · check and send */}
-      <section className="rounded-lg border p-4 space-y-3">
+      <section className="border-t pt-4 space-y-3">
         <div className="font-medium">3 · Check and send</div>
         {template && sample ? (
-          <div className="max-w-md rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border p-3 text-sm space-y-1">
+          <div className="max-w-md rounded-lg bg-muted border p-3 text-sm space-y-1">
             <div className="text-xs text-muted-foreground">What {sample.name} will get</div>
             {header && <div className="font-semibold">{fill(header, sample.values)}</div>}
             <div className="whitespace-pre-line">{fill(body, sample.values)}</div>
@@ -283,12 +325,12 @@ export default function WhatsApp() {
         {blockers.length > 0 && <p className="text-sm text-muted-foreground">{blockers[0]}.</p>}
         <Button onClick={() => setConfirm(true)} disabled={blockers.length > 0 || send.isPending || missingSettings.length > 0}>
           <Send className="w-4 h-4 mr-1.5" />
-          {send.isPending ? `Sending to ${plan.recipients.length}…` : `Send to ${plan.recipients.length.toLocaleString()} ${plan.recipients.length === 1 ? "person" : "people"}`}
+          {send.isPending ? `Sending to ${recipients.length}…` : `Send to ${recipients.length.toLocaleString()} ${recipients.length === 1 ? "person" : "people"}`}
         </Button>
 
         {result && (
           <div className="text-sm space-y-1">
-            <div>Sent to {result.sent}. {result.failed.length ? `${result.failed.length} didn't go:` : "Everyone got it."}</div>
+            <div>Meta accepted {result.sent}. Delivery is not yet confirmed. {result.failed.length > 0 && `${result.failed.length} failed:`}</div>
             {result.failed.length > 0 && (
               <ul className="text-muted-foreground max-h-40 overflow-y-auto">
                 {result.failed.map((f, i) => <li key={i}>{f.name ?? f.phone}: {f.error}</li>)}
@@ -299,13 +341,15 @@ export default function WhatsApp() {
       </section>
 
       <History />
+      </TabsContent>
+      </Tabs>
 
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Send “{template?.name}” to {plan.recipients.length.toLocaleString()} {plan.recipients.length === 1 ? "person" : "people"}?</AlertDialogTitle>
+            <AlertDialogTitle>Send “{template?.name}” to {recipients.length.toLocaleString()} {recipients.length === 1 ? "person" : "people"}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Messages go straight out from BAM's WhatsApp number and can't be taken back. Meta charges per message.
+              Messages go out from BAM’s WhatsApp number and can’t be taken back. Meta may charge for template messages. Acceptance does not confirm delivery.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -325,7 +369,7 @@ function History() {
   const { data: failures = [] } = useBroadcastFailures(open);
   if (!broadcasts?.length) return null;
   return (
-    <section className="rounded-lg border p-4 space-y-2">
+    <section className="border-t pt-4 space-y-2">
       <div className="font-medium">Sent before</div>
       <ul className="divide-y text-sm">
         {broadcasts.map((b) => (
@@ -334,7 +378,7 @@ function History() {
               <span className="text-muted-foreground w-32">{when(b.created_at)}</span>
               <span className="font-medium">{b.template_name}</span>
               <span className="text-muted-foreground">
-                {b.sent} of {b.total} sent
+                {b.sent} of {b.total} accepted by Meta
                 {b.failed > 0 && <> · <button className="underline" onClick={() => setOpen(open === b.id ? null : b.id)}>{b.failed} didn't go</button></>}
               </span>
             </div>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { blanks, fill, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
-import { recipientsFor, valueFor } from "@/lib/broadcast";
+import { limitRecipients, recipientsFor, valueFor } from "@/lib/broadcast";
+import { replyWindowOpen } from "../../supabase/functions/_shared/whatsappReply";
 import type { Person } from "@/lib/people";
 
 const template = (over: Partial<Template> = {}): Template => ({
@@ -18,6 +19,33 @@ const person = (over: Partial<Person> = {}): Person => ({
   key: "e:1", kind: "enquiry", name: "Asha Mehta", phone: "98201 23456", what: "Ukulele",
   category: null, kidAge: null, status: "new", followUpOn: null, lastContactAt: null,
   student: null, enquiry: { id: "1" } as any, ...over,
+});
+
+describe("recipient count", () => {
+  it("sends only two recipients from a larger selection in list order", () => {
+    expect(limitRecipients(["Asha", "Dev", "Rina"], 2)).toEqual(["Asha", "Dev"]);
+  });
+  it("does not exceed the selected people or the 1000-send limit", () => {
+    expect(limitRecipients([1, 2], 10)).toEqual([1, 2]);
+    expect(limitRecipients(Array.from({ length: 1200 }, (_, i) => i), 1100)).toHaveLength(1000);
+  });
+  it("rejects fractional and zero counts", () => {
+    expect(limitRecipients([1, 2], 1.5)).toEqual([]);
+    expect(limitRecipients([1, 2], 0)).toEqual([]);
+  });
+});
+
+describe("WhatsApp reply window", () => {
+  const now = Date.parse("2026-11-29T07:16:00Z");
+  it("permits a reply only within 24 hours of an incoming message", () => {
+    expect(replyWindowOpen("2026-11-28T07:16:01Z", now)).toBe(true);
+    expect(replyWindowOpen("2026-11-28T07:16:00Z", now)).toBe(false);
+  });
+  it("rejects absent, invalid and future incoming times", () => {
+    expect(replyWindowOpen(null, now)).toBe(false);
+    expect(replyWindowOpen("invalid", now)).toBe(false);
+    expect(replyWindowOpen("2026-11-29T08:16:00Z", now)).toBe(false);
+  });
 });
 
 describe("templates", () => {

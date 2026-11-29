@@ -86,7 +86,7 @@ export function recipientsFor(people: Person[], rules: Record<string, BlankRule>
       values[k] = valueFor(p, rule);
       if (!values[k]) missing.set(k, (missing.get(k) ?? 0) + 1);
     }
-    recipients.push({ name: p.name, phone: to, student_id: p.student?.id ?? null, enquiry_id: p.enquiry?.id ?? null, values });
+    recipients.push({ name: p.name, phone: p.phone ?? to, student_id: p.student?.id ?? null, enquiry_id: p.enquiry?.id ?? null, values });
   }
   return { recipients, noNumber, shared, missing };
 }

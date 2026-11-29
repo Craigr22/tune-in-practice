@@ -136,6 +136,7 @@ Deno.serve(async (req) => {
       const shape = templateShape(template);
       if (shape.unsupported) return json({ error: `This template can't be sent from the portal: ${shape.unsupported.toLowerCase()}` }, 400);
       const needed = [...shape.headerVars, ...shape.bodyVars];
+      const phone = await meta("phone_number?fields=display_phone_number");
 
       const body = template.components.find((c) => c.type === "BODY")?.text;
       const { data: broadcast, error: bErr } = await db.from("whatsapp_broadcasts").insert({
@@ -165,7 +166,9 @@ Deno.serve(async (req) => {
               template: templatePayload(template, r.values),
             }),
           });
-          results.push({ ...base, status: "sent", error: null, wamid: sent?.messages?.[0]?.id ?? null });
+          const wamid = sent?.messages?.[0]?.id;
+          if (!wamid) throw new Error("WhatsApp returned no message reference");
+          results.push({ ...base, status: "sent", error: null, wamid });
         } catch (e) {
           results.push({ ...base, status: "failed", error: e instanceof Error ? e.message : String(e), wamid: null });
         }
@@ -173,10 +176,22 @@ Deno.serve(async (req) => {
       for (let i = 0; i < list.length; i += AT_ONCE) await Promise.all(list.slice(i, i + AT_ONCE).map(sendOne));
 
       const sent = results.filter((r) => r.status === "sent");
+      const warnings: string[] = [];
       for (let i = 0; i < results.length; i += 500) {
-        await db.from("whatsapp_broadcast_recipients").insert(results.slice(i, i + 500).map((r) => ({ ...r, broadcast_id: broadcast.id })));
+        const { error } = await db.from("whatsapp_broadcast_recipients").insert(results.slice(i, i + 500).map((r) => ({ ...r, broadcast_id: broadcast.id })));
+        if (error) warnings.push("Some recipient records could not be saved; do not resend accepted messages.");
       }
-      await db.from("whatsapp_broadcasts").update({ sent: sent.length, failed: results.length - sent.length }).eq("id", broadcast.id);
+      const { error: summaryError } = await db.from("whatsapp_broadcasts").update({ sent: sent.length, failed: results.length - sent.length }).eq("id", broadcast.id);
+      if (summaryError) warnings.push("The broadcast summary could not be updated.");
+      const valuesByPhone = new Map(list.map((r) => [toWhatsAppNumber(r.phone), r.values]));
+      for (let i = 0; i < sent.length; i += 500) {
+        const { error } = await db.from("whatsapp_messages").upsert(sent.slice(i, i + 500).map((r) => ({
+          wamid: r.wamid, phone_number_id: phone.id, direction: "out", contact_phone: toWhatsAppNumber(r.phone),
+          contact_name: r.name ?? null, kind: "template", body: fill(body, valuesByPhone.get(toWhatsAppNumber(r.phone)) ?? {}),
+          sent_at: new Date().toISOString(), source: "live",
+        })), { onConflict: "wamid", ignoreDuplicates: true });
+        if (error) warnings.push("Some accepted messages could not be saved in Messages; do not resend them.");
+      }
 
       // Reaching an enquiry is contact: note it, and move a new one on.
       const reached = sent.flatMap((r) => r.enquiry_id ? [r.enquiry_id] : []);
@@ -194,6 +209,7 @@ Deno.serve(async (req) => {
         ok: true,
         broadcast_id: broadcast.id,
         sent: sent.length,
+        warning: warnings.length ? [...new Set(warnings)].join(" ") : undefined,
         failed: results.filter((r) => r.status === "failed").map((r) => ({ name: r.name, phone: r.phone, error: r.error })),
       });
     }

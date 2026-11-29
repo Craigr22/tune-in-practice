@@ -42,6 +42,7 @@ export function useWhatsAppTemplates() {
 
 export interface SendResult {
   sent: number;
+  warning?: string;
   failed: { name?: string; phone: string; error: string }[];
 }
 
@@ -56,6 +57,8 @@ export function useSendTemplate() {
       }) as Promise<SendResult>,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["whatsapp-broadcasts"] });
+      qc.invalidateQueries({ queryKey: ["whatsapp-inbox"] });
+      qc.invalidateQueries({ queryKey: ["whatsapp-messages"] });
       qc.invalidateQueries({ queryKey: ["db-enquiries"] });
       qc.invalidateQueries({ queryKey: ["db-activity"] });
     },
