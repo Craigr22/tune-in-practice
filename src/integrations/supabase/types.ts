@@ -309,6 +309,38 @@ export type Database = {
         }
         Relationships: []
       }
+      course_video_archive: {
+        Row: {
+          archived_at: string
+          id: string
+          storage_path: string
+          title: string
+          video_id: string
+        }
+        Insert: {
+          archived_at?: string
+          id?: string
+          storage_path: string
+          title: string
+          video_id: string
+        }
+        Update: {
+          archived_at?: string
+          id?: string
+          storage_path?: string
+          title?: string
+          video_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_video_archive_video_id_fkey"
+            columns: ["video_id"]
+            isOneToOne: false
+            referencedRelation: "course_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       course_videos: {
         Row: {
           created_at: string
@@ -1273,6 +1305,137 @@ export type Database = {
         }
         Relationships: []
       }
+      whatsapp_connection: {
+        Row: {
+          connected_at: string
+          contacts_synced_at: string | null
+          disconnected_at: string | null
+          display_phone: string | null
+          history_synced_at: string | null
+          id: string
+          phone_number_id: string
+          sync_error: string | null
+          verified_name: string | null
+          waba_id: string
+        }
+        Insert: {
+          connected_at?: string
+          contacts_synced_at?: string | null
+          disconnected_at?: string | null
+          display_phone?: string | null
+          history_synced_at?: string | null
+          id?: string
+          phone_number_id: string
+          sync_error?: string | null
+          verified_name?: string | null
+          waba_id: string
+        }
+        Update: {
+          connected_at?: string
+          contacts_synced_at?: string | null
+          disconnected_at?: string | null
+          display_phone?: string | null
+          history_synced_at?: string | null
+          id?: string
+          phone_number_id?: string
+          sync_error?: string | null
+          verified_name?: string | null
+          waba_id?: string
+        }
+        Relationships: []
+      }
+      whatsapp_contacts: {
+        Row: {
+          name: string | null
+          phone: string
+          phone_key: string
+          updated_at: string
+        }
+        Insert: {
+          name?: string | null
+          phone: string
+          phone_key: string
+          updated_at?: string
+        }
+        Update: {
+          name?: string | null
+          phone?: string
+          phone_key?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      whatsapp_messages: {
+        Row: {
+          body: string | null
+          contact_name: string | null
+          contact_phone: string
+          direction: string
+          id: string
+          kind: string
+          phone_key: string | null
+          phone_number_id: string
+          raw: Json | null
+          sent_at: string
+          source: string
+          wamid: string
+        }
+        Insert: {
+          body?: string | null
+          contact_name?: string | null
+          contact_phone: string
+          direction: string
+          id?: string
+          kind?: string
+          phone_key?: string | null
+          phone_number_id: string
+          raw?: Json | null
+          sent_at: string
+          source?: string
+          wamid: string
+        }
+        Update: {
+          body?: string | null
+          contact_name?: string | null
+          contact_phone?: string
+          direction?: string
+          id?: string
+          kind?: string
+          phone_key?: string | null
+          phone_number_id?: string
+          raw?: Json | null
+          sent_at?: string
+          source?: string
+          wamid?: string
+        }
+        Relationships: []
+      }
+      whatsapp_tokens: {
+        Row: {
+          access_token: string
+          phone_number_id: string
+          saved_at: string
+        }
+        Insert: {
+          access_token: string
+          phone_number_id: string
+          saved_at?: string
+        }
+        Update: {
+          access_token?: string
+          phone_number_id?: string
+          saved_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_tokens_phone_number_id_fkey"
+            columns: ["phone_number_id"]
+            isOneToOne: true
+            referencedRelation: "whatsapp_connection"
+            referencedColumns: ["phone_number_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1372,6 +1535,14 @@ export type Database = {
         Returns: boolean
       }
       mark_app_open: { Args: never; Returns: undefined }
+      replace_course_video: {
+        Args: { _storage_path: string; _title: string; _video_id: string }
+        Returns: undefined
+      }
+      restore_course_video: {
+        Args: { _archive_id: string }
+        Returns: undefined
+      }
       save_room_usage_month: { Args: { p_month?: string }; Returns: undefined }
       set_class_photo: {
         Args: { _batch_id: string; _path: string; _taken_on?: string }
