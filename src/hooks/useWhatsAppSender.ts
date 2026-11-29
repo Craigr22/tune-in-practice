@@ -3,7 +3,7 @@ import { supabase } from "@/lib/db";
 import type { Template } from "../../supabase/functions/_shared/whatsappTemplates";
 import type { Recipient } from "@/lib/broadcast";
 
-async function call(body: Record<string, unknown>) {
+export async function callWhatsApp(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("whatsapp-send", { body });
   if (error) {
     // The function's own message is more useful than "non-2xx status".
@@ -14,13 +14,29 @@ async function call(body: Record<string, unknown>) {
   return data;
 }
 
+export function useWhatsAppStatus() {
+  return useQuery({ queryKey: ["whatsapp-status"], retry: false, queryFn: () => callWhatsApp({ action: "connection" }) as Promise<{ missing: string[]; phone?: { display_phone_number: string; verified_name: string; status: string }; receiving?: boolean }> });
+}
+
+export function useWhatsAppReply() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { phone: string; text: string }) => callWhatsApp({ action: "reply", ...args }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["whatsapp-inbox"] });
+      qc.invalidateQueries({ queryKey: ["whatsapp-messages"] });
+    },
+  });
+}
+
 /** The number's templates; `missing` names any settings not yet added. */
 export function useWhatsAppTemplates() {
   return useQuery({
     queryKey: ["whatsapp-templates"],
     staleTime: 5 * 60_000,
     retry: false,
-    queryFn: () => call({ action: "templates" }) as Promise<{ missing: string[]; templates: Template[] }>,
+    queryFn: () => callWhatsApp({ action: "templates" }) as Promise<{ missing: string[]; templates: Template[] }>,
+    refetchInterval: 60_000,
   });
 }
 
@@ -33,7 +49,7 @@ export function useSendTemplate() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { template: Template; recipients: Recipient[] }) =>
-      call({
+      callWhatsApp({
         action: "send",
         template: { name: args.template.name, language: args.template.language },
         recipients: args.recipients,

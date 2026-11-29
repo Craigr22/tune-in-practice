@@ -23,6 +23,21 @@ export interface WhatsAppMessage {
   body: string | null;
   sent_at: string;
   source: "live" | "history";
+  contact_phone?: string;
+  contact_name?: string | null;
+}
+
+export function useWhatsAppInbox() {
+  return useQuery({
+    queryKey: ["whatsapp-inbox"],
+    queryFn: async (): Promise<WhatsAppMessage[]> => {
+      const { data, error } = await supabase.from("whatsapp_messages")
+        .select("id, wamid, direction, kind, body, sent_at, source, contact_phone, contact_name")
+        .order("sent_at", { ascending: false }).limit(1000);
+      if (error) throw error;
+      return (data ?? []) as WhatsAppMessage[];
+    },
+  });
 }
 
 /** The WhatsApp tables arrive by migration; before then the page says so. */
@@ -51,6 +66,7 @@ export function useWhatsAppMessages(phone: string | null | undefined) {
   return useQuery({
     queryKey: ["whatsapp-messages", key],
     enabled: !!key && key.length === 10,
+    refetchInterval: 30_000,
     queryFn: async (): Promise<WhatsAppMessage[]> => {
       const { data, error } = await (supabase as any)
         .from("whatsapp_messages")

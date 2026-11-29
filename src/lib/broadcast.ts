@@ -7,6 +7,13 @@ import type { Person } from "@/lib/people";
 
 export { toWhatsAppNumber };
 
+/** Take a deterministic, bounded number from the deduplicated selection. */
+export function limitRecipients<T>(recipients: T[], count: number | null): T[] {
+  if (count === null) return recipients;
+  if (!Number.isInteger(count) || count < 1) return [];
+  return recipients.slice(0, Math.min(count, 1000));
+}
+
 /** Where a blank's value comes from. */
 export type ValueSource = "first" | "name" | "parent" | "what" | "fixed";
 
@@ -79,7 +86,7 @@ export function recipientsFor(people: Person[], rules: Record<string, BlankRule>
       values[k] = valueFor(p, rule);
       if (!values[k]) missing.set(k, (missing.get(k) ?? 0) + 1);
     }
-    recipients.push({ name: p.name, phone: p.phone!, student_id: p.student?.id ?? null, enquiry_id: p.enquiry?.id ?? null, values });
+    recipients.push({ name: p.name, phone: to, student_id: p.student?.id ?? null, enquiry_id: p.enquiry?.id ?? null, values });
   }
   return { recipients, noNumber, shared, missing };
 }

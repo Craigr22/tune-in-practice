@@ -4,58 +4,62 @@
 // their own values in its blanks, recording who got it and who didn't. Each
 // enquiry it reaches is noted in that enquiry's history as contact.
 //
-// Settings, stored as function secrets: WHATSAPP_ACCESS_TOKEN (a permanent
-// token for BAM's WhatsApp business account), WHATSAPP_PHONE_NUMBER_ID,
-// WHATSAPP_WABA_ID, and optionally META_GRAPH_VERSION. Every call requires
-// a signed-in admin.
+// Uses the linked WhatsApp connector. Every call requires a signed-in admin.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { corsHeaders, json, serviceClient } from "../_shared/booking.ts";
+import { serviceClient } from "../_shared/booking.ts";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "npm:zod@3";
+import { replyWindowOpen } from "../_shared/whatsappReply.ts";
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 import { fill, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../_shared/whatsappTemplates.ts";
 
 const MAX_RECIPIENTS = 1000;
 /** Messages in flight at once: well inside Meta's limit, and kind to the function's time. */
 const AT_ONCE = 10;
 
-const graph = (path: string) => `https://graph.facebook.com/${Deno.env.get("META_GRAPH_VERSION") || "v24.0"}/${path}`;
-
+const GATEWAY_URL = "https://connector-gateway.lovable.dev/whatsapp";
+class ProviderError extends Error {
+  constructor(public status: number, public details: string) { super(`WhatsApp [${status}]: ${details}`); }
+}
 function settings() {
-  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
-  const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
-  const wabaId = Deno.env.get("WHATSAPP_WABA_ID");
-  const missing = [
-    !token && "WHATSAPP_ACCESS_TOKEN",
-    !phoneNumberId && "WHATSAPP_PHONE_NUMBER_ID",
-    !wabaId && "WHATSAPP_WABA_ID",
-  ].filter(Boolean) as string[];
-  return { token: token ?? "", phoneNumberId: phoneNumberId ?? "", wabaId: wabaId ?? "", missing };
+  const missing = [!Deno.env.get("LOVABLE_API_KEY") && "LOVABLE_API_KEY", !Deno.env.get("WHATSAPP_API_KEY") && "WHATSAPP_API_KEY"].filter(Boolean) as string[];
+  return { missing };
 }
-
-async function meta(path: string, token: string, init: RequestInit = {}) {
-  const res = await fetch(graph(path), {
-    ...init,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+async function meta(path: string, init: RequestInit = {}) {
+  const key = Deno.env.get("LOVABLE_API_KEY");
+  const connection = Deno.env.get("WHATSAPP_API_KEY");
+  if (!key || !connection) throw new Error("BAM's WhatsApp connection isn't linked yet");
+  const res = await fetch(`${GATEWAY_URL}/${path}`, {
+    ...init, headers: { Authorization: `Bearer ${key}`, "X-Connection-Api-Key": connection, "Content-Type": "application/json" },
   });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const e = body?.error;
-    throw new Error(e?.error_user_msg || e?.error_data?.details || e?.message || `Meta said ${res.status}`);
-  }
-  return body;
+  const text = await res.text();
+  if (!res.ok) { console.error(`WhatsApp request failed [${res.status}]: ${text}`); throw new ProviderError(res.status, text); }
+  return JSON.parse(text);
 }
-
-/** Every template on the account, following Meta's pages. */
-async function listTemplates(wabaId: string, token: string): Promise<Template[]> {
+async function listTemplates(): Promise<Template[]> {
   const out: Template[] = [];
-  let path: string | null = `${wabaId}/message_templates?fields=name,language,status,category,parameter_format,components&limit=100`;
-  while (path) {
-    const page = await meta(path, token);
-    out.push(...(page?.data ?? []));
-    const next: string | undefined = page?.paging?.next;
-    path = next ? next.replace(/^https:\/\/graph\.facebook\.com\/v[\d.]+\//, "") : null;
-  }
+  let after: string | undefined;
+  do {
+    const query = new URLSearchParams({ fields: "name,language,status,category,parameter_format,components", limit: "100" });
+    if (after) query.set("after", after);
+    const page = await meta(`message_templates?${query}`);
+    out.push(...(page.data ?? []));
+    after = page.paging?.next ? page.paging?.cursors?.after : undefined;
+  } while (after);
   return out;
 }
+const RecipientSchema = z.object({
+  name: z.string().max(255).optional(), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"),
+  student_id: z.string().uuid().nullable().optional(), enquiry_id: z.string().uuid().nullable().optional(),
+  values: z.record(z.string().max(1024)),
+});
+const BodySchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("templates") }),
+  z.object({ action: z.literal("connection") }),
+  z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().min(1).max(4096) }),
+  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
+]);
 
 interface Recipient {
   name?: string;
@@ -81,21 +85,51 @@ Deno.serve(async (req) => {
 
   const s = settings();
   try {
-    const { action, template: templateRef, recipients } = await req.json();
+    const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return json({ error: parsed.error.issues.map((i) => i.message).join("; ") }, 400);
+    const input = parsed.data;
+    const { action } = input;
+    if (action === "connection") {
+      if (s.missing.length) return json({ missing: s.missing });
+      const phone = await meta("phone_number?fields=display_phone_number,verified_name,status");
+      return json({ missing: [], phone, receiving: false });
+    }
+    if (input.action === "reply") {
+      const to = toWhatsAppNumber(input.phone);
+      if (!to) return json({ error: "Invalid phone number" }, 400);
+      const phone = await meta("phone_number?fields=display_phone_number");
+      const { data: incoming, error: readError } = await db.from("whatsapp_messages").select("sent_at")
+        .eq("contact_phone", to).eq("phone_number_id", phone.id).eq("direction", "in").order("sent_at", { ascending: false }).limit(1).maybeSingle();
+      if (readError) throw readError;
+      if (!replyWindowOpen(incoming?.sent_at)) return json({ error: "No incoming message within the last 24 hours. Send an approved template instead." }, 400);
+      const sent = await meta("messages", { method: "POST", body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: input.text } }) });
+      const wamid = sent.messages?.[0]?.id;
+      if (!wamid) throw new Error("WhatsApp returned no message reference");
+      const { error: savedError } = await db.from("whatsapp_messages").insert({ wamid, phone_number_id: phone.id, direction: "out", contact_phone: to, kind: "text", body: input.text, sent_at: new Date().toISOString(), source: "live" });
+      if (savedError) return json({ ok: true, wamid, warning: "Meta accepted the reply, but its local record could not be saved. Do not resend." });
+      return json({ ok: true, wamid });
+    }
 
     if (action === "templates") {
       if (s.missing.length) return json({ missing: s.missing, templates: [] });
-      return json({ missing: [], templates: await listTemplates(s.wabaId, s.token) });
+      return json({ missing: [], templates: await listTemplates() });
     }
 
-    if (action === "send") {
+    if (input.action === "send") {
+      const templateRef = input.template;
+      const recipients = input.recipients;
       if (s.missing.length) return json({ error: `WhatsApp sending isn't set up yet (${s.missing.join(", ")} missing)` }, 400);
-      const list = (recipients ?? []) as Recipient[];
+      const seen = new Set<string>();
+      const list = recipients.filter((r) => {
+        const number = toWhatsAppNumber(r.phone);
+        if (!number || seen.has(number)) return false;
+        seen.add(number); return true;
+      }) as Recipient[];
       if (!list.length) return json({ error: "Nobody to send to" }, 400);
       if (list.length > MAX_RECIPIENTS) return json({ error: `Send to at most ${MAX_RECIPIENTS} people at a time` }, 400);
 
       // The template as Meta has it now, not as the page remembered it.
-      const template = (await listTemplates(s.wabaId, s.token))
+      const template = (await listTemplates())
         .find((t) => t.name === templateRef?.name && t.language === templateRef?.language);
       if (!template) return json({ error: "That template no longer exists" }, 400);
       if (template.status !== "APPROVED") return json({ error: `That template is ${template.status.toLowerCase()}, not approved` }, 400);
@@ -121,7 +155,7 @@ Deno.serve(async (req) => {
         if (!to) return results.push({ ...base, status: "failed", error: "Not a WhatsApp number", wamid: null });
         if (empty.length) return results.push({ ...base, status: "failed", error: `Nothing to put in {{${empty[0]}}}`, wamid: null });
         try {
-          const sent = await meta(`${s.phoneNumberId}/messages`, s.token, {
+          const sent = await meta("messages", {
             method: "POST",
             body: JSON.stringify({
               messaging_product: "whatsapp",
@@ -145,7 +179,7 @@ Deno.serve(async (req) => {
       await db.from("whatsapp_broadcasts").update({ sent: sent.length, failed: results.length - sent.length }).eq("id", broadcast.id);
 
       // Reaching an enquiry is contact: note it, and move a new one on.
-      const reached = sent.filter((r) => r.enquiry_id).map((r) => r.enquiry_id!) ;
+      const reached = sent.flatMap((r) => r.enquiry_id ? [r.enquiry_id] : []);
       if (reached.length) {
         const now = new Date().toISOString();
         for (let i = 0; i < reached.length; i += 500) {
@@ -166,6 +200,7 @@ Deno.serve(async (req) => {
 
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
+    if (e instanceof ProviderError) return json({ error: e.message, status: e.status, details: e.details }, e.status);
     return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 500);
   }
 });

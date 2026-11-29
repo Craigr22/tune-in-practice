@@ -1,6 +1,9 @@
 # Project Roadmap
 
 ## Pending
+- [ ] Connect WhatsApp sending, trial numbers, recipient limits, and stored-message replies.
+- [ ] Prepare the approved site upgrade for live incoming WhatsApp messages.
+- [ ] Verify trial delivery. Waiting on: a valid trial recipient phone number.
 - [ ] Set up custom SMTP sender for auth emails (admin invites, magic links, password resets). Waiting on: domain the user owns and DNS access.
 
 ## Done
