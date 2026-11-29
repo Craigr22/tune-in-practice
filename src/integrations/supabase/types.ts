@@ -1305,6 +1305,103 @@ export type Database = {
         }
         Relationships: []
       }
+      whatsapp_broadcast_recipients: {
+        Row: {
+          broadcast_id: string
+          enquiry_id: string | null
+          error: string | null
+          id: string
+          name: string | null
+          phone: string
+          sent_at: string
+          status: string
+          student_id: string | null
+          wamid: string | null
+        }
+        Insert: {
+          broadcast_id: string
+          enquiry_id?: string | null
+          error?: string | null
+          id?: string
+          name?: string | null
+          phone: string
+          sent_at?: string
+          status: string
+          student_id?: string | null
+          wamid?: string | null
+        }
+        Update: {
+          broadcast_id?: string
+          enquiry_id?: string | null
+          error?: string | null
+          id?: string
+          name?: string | null
+          phone?: string
+          sent_at?: string
+          status?: string
+          student_id?: string | null
+          wamid?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_broadcast_recipients_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_broadcasts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_broadcast_recipients_enquiry_id_fkey"
+            columns: ["enquiry_id"]
+            isOneToOne: false
+            referencedRelation: "enquiries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "whatsapp_broadcast_recipients_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "students"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_broadcasts: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          failed: number
+          id: string
+          language: string
+          preview: string | null
+          sent: number
+          template_name: string
+          total: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          id?: string
+          language: string
+          preview?: string | null
+          sent?: number
+          template_name: string
+          total?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          id?: string
+          language?: string
+          preview?: string | null
+          sent?: number
+          template_name?: string
+          total?: number
+        }
+        Relationships: []
+      }
       whatsapp_connection: {
         Row: {
           connected_at: string
