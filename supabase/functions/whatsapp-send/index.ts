@@ -73,12 +73,14 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader) return json({ error: "Not signed in" }, 401);
+  if (!authHeader.startsWith("Bearer ")) return json({ error: "Not signed in" }, 401);
   const caller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: authHeader } },
   });
-  const { data: { user } } = await caller.auth.getUser();
-  if (!user) return json({ error: "Not signed in" }, 401);
+  const { data: claimData, error: claimError } = await caller.auth.getClaims(authHeader.slice(7));
+  const userId = claimData?.claims?.sub;
+  if (claimError || !userId || claimData?.claims?.role !== "authenticated") return json({ error: "Not signed in" }, 401);
+  const user = { id: userId as string };
   const db = serviceClient();
   const { data: roles } = await db.from("user_roles").select("role").eq("user_id", user.id);
   if (!(roles ?? []).some((r: { role: string }) => r.role === "admin")) return json({ error: "Admins only" }, 403);
