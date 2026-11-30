@@ -30,6 +30,7 @@ export interface WhatsAppMessage {
 export function useWhatsAppInbox() {
   return useQuery({
     queryKey: ["whatsapp-inbox"],
+    refetchInterval: 30_000,
     queryFn: async (): Promise<WhatsAppMessage[]> => {
       const { data, error } = await supabase.from("whatsapp_messages")
         .select("id, wamid, direction, kind, body, sent_at, source, contact_phone, contact_name")

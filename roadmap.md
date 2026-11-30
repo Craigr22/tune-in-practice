@@ -1,7 +1,7 @@
 # Project Roadmap
 
 ## Pending
-- [ ] Enable live incoming WhatsApp messages. Waiting on: execution of the prepared site upgrade through the platform approval gate.
+- [ ] Enable live incoming WhatsApp messages and delivery reports. Waiting on: the separate receiver project that passes them to `whatsapp-webhook` (no upgrade of this site needed).
 - [ ] Verify trial recipient delivery. Meta accepted the message to the supplied trial number; waiting on delivery callbacks or recipient confirmation.
 - [ ] Set up custom SMTP sender for auth emails (admin invites, magic links, password resets). Waiting on: domain the user owns and DNS access.
 

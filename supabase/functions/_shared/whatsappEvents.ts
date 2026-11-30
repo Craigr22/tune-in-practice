@@ -1,7 +1,7 @@
 // What Meta's WhatsApp webhooks say, turned into rows for the portal.
 //
 // One webhook can carry several kinds of news, each under its own "field":
-//   messages            someone messaged BAM
+//   messages            someone messaged BAM, or news of a message BAM sent
 //   smb_message_echoes  BAM replied from the WhatsApp Business app on the phone
 //   history             the phone's past chats, sent once after connecting
 //   smb_app_state_sync  the phone's contacts, sent once after connecting
@@ -28,8 +28,19 @@ export interface ContactRow {
   name: string | null;
 }
 
+/** How far one of BAM's own messages has got. */
+export interface StatusRow {
+  wamid: string;
+  status: "sent" | "delivered" | "read" | "failed";
+  phone_number_id: string;
+  at: string;
+  error_code: number | null;
+  error: string | null;
+}
+
 export interface WebhookNews {
   messages: MessageRow[];
+  statuses: StatusRow[];
   contacts: ContactRow[];
   /** Business accounts (WABA ids) Meta says are no longer connected. */
   disconnected: string[];
@@ -77,8 +88,23 @@ function toRow(
   };
 }
 
+function toStatus(s: any, phoneNumberId: string): StatusRow | null {
+  // A voice message that has been played has been read.
+  const status = s?.status === "played" ? "read" : s?.status;
+  if (!s?.id || !Number(s.timestamp) || !["sent", "delivered", "read", "failed"].includes(status)) return null;
+  const e = status === "failed" ? s.errors?.[0] : undefined;
+  return {
+    wamid: s.id,
+    status,
+    phone_number_id: phoneNumberId,
+    at: new Date(Number(s.timestamp) * 1000).toISOString(),
+    error_code: Number(e?.code) || null,
+    error: e?.error_data?.details || e?.message || e?.title || null,
+  };
+}
+
 export function readWebhook(payload: any): WebhookNews {
-  const news: WebhookNews = { messages: [], contacts: [], disconnected: [] };
+  const news: WebhookNews = { messages: [], statuses: [], contacts: [], disconnected: [] };
   for (const entry of payload?.entry ?? []) {
     for (const change of entry?.changes ?? []) {
       const field = change?.field;
@@ -96,6 +122,10 @@ export function readWebhook(payload: any): WebhookNews {
         for (const m of v.messages ?? []) {
           const row = toRow(m, { phoneNumberId, business, source: "live", names });
           if (row) news.messages.push(row);
+        }
+        for (const s of v.statuses ?? []) {
+          const row = toStatus(s, phoneNumberId);
+          if (row) news.statuses.push(row);
         }
       } else if (field === "smb_message_echoes") {
         for (const m of v.message_echoes ?? []) {

@@ -57,6 +57,7 @@ const RecipientSchema = z.object({
 const BodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("templates") }),
   z.object({ action: z.literal("connection") }),
+  z.object({ action: z.literal("health") }),
   z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().min(1).max(4096) }),
   z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
 ]);
@@ -95,6 +96,17 @@ Deno.serve(async (req) => {
       if (s.missing.length) return json({ missing: s.missing });
       const phone = await meta("phone_number?fields=display_phone_number,verified_name,status");
       return json({ missing: [], phone, receiving: false });
+    }
+    if (action === "health") {
+      if (s.missing.length) return json({ error: "BAM's WhatsApp connection isn't linked yet" }, 400);
+      // Asked for one at a time, so one Meta or the connector won't answer
+      // doesn't lose the rest.
+      const fields = ["health_status", "name_status", "quality_rating", "whatsapp_business_manager_messaging_limit"];
+      const answers = await Promise.all(fields.map(async (f) => {
+        try { return [f, (await meta(`phone_number?fields=${f}`))?.[f] ?? null]; }
+        catch { return [f, null]; }
+      }));
+      return json(Object.fromEntries(answers));
     }
     if (input.action === "reply") {
       const to = toWhatsAppNumber(input.phone);

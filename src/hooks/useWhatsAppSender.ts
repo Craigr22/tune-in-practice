@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
 import type { Template } from "../../supabase/functions/_shared/whatsappTemplates";
 import type { Recipient } from "@/lib/broadcast";
+import type { AccountHealth } from "@/lib/whatsappDelivery";
 
 export async function callWhatsApp(body: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("whatsapp-send", { body });
@@ -16,6 +17,16 @@ export async function callWhatsApp(body: Record<string, unknown>) {
 
 export function useWhatsAppStatus() {
   return useQuery({ queryKey: ["whatsapp-status"], retry: false, queryFn: () => callWhatsApp({ action: "connection" }) as Promise<{ missing: string[]; phone?: { display_phone_number: string; verified_name: string; status: string }; receiving?: boolean }> });
+}
+
+/** Meta's own view of whether BAM can send. Only fetched when asked for. */
+export function useWhatsAppHealth() {
+  return useQuery({
+    queryKey: ["whatsapp-health"],
+    enabled: false,
+    retry: false,
+    queryFn: () => callWhatsApp({ action: "health" }) as Promise<AccountHealth>,
+  });
 }
 
 export function useWhatsAppReply() {
@@ -57,6 +68,7 @@ export function useSendTemplate() {
       }) as Promise<SendResult>,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["whatsapp-broadcasts"] });
+      qc.invalidateQueries({ queryKey: ["whatsapp-delivery-counts"] });
       qc.invalidateQueries({ queryKey: ["whatsapp-inbox"] });
       qc.invalidateQueries({ queryKey: ["whatsapp-messages"] });
       qc.invalidateQueries({ queryKey: ["db-enquiries"] });
@@ -90,24 +102,6 @@ export function useBroadcasts() {
         throw error;
       }
       return data ?? [];
-    },
-  });
-}
-
-/** Who one send didn't reach, and why. */
-export function useBroadcastFailures(broadcastId: string | null) {
-  return useQuery({
-    queryKey: ["whatsapp-broadcast-failures", broadcastId],
-    enabled: !!broadcastId,
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("whatsapp_broadcast_recipients")
-        .select("id, name, phone, error")
-        .eq("broadcast_id", broadcastId)
-        .eq("status", "failed")
-        .order("name");
-      if (error) throw error;
-      return (data ?? []) as { id: string; name: string | null; phone: string; error: string | null }[];
     },
   });
 }

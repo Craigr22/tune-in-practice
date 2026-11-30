@@ -21,8 +21,30 @@ describe("readWebhook", () => {
     })]);
   });
 
-  it("ignores delivery receipts, which carry no messages", () => {
-    expect(readWebhook(hook("messages", { statuses: [{ id: "wamid.1", status: "read" }] })).messages).toEqual([]);
+  it("reads delivery reports without making messages of them", () => {
+    const news = readWebhook(hook("messages", { statuses: [
+      { id: "wamid.1", status: "delivered", timestamp: "1763800000", recipient_id: "919811112222" },
+      { id: "wamid.2", status: "played", timestamp: "1763800000" },
+    ] }));
+    expect(news.messages).toEqual([]);
+    expect(news.statuses).toEqual([
+      { wamid: "wamid.1", status: "delivered", phone_number_id: "PNID", at: new Date(1763800000 * 1000).toISOString(), error_code: null, error: null },
+      expect.objectContaining({ wamid: "wamid.2", status: "read" }),
+    ]);
+  });
+
+  it("keeps why a message failed", () => {
+    const { statuses } = readWebhook(hook("messages", { statuses: [{
+      id: "wamid.3", status: "failed", timestamp: "1763800000",
+      errors: [{ code: 131049, title: "Not delivered", message: "Not delivered", error_data: { details: "Healthy ecosystem engagement" } }],
+    }] }));
+    expect(statuses[0]).toMatchObject({ status: "failed", error_code: 131049, error: "Healthy ecosystem engagement" });
+  });
+
+  it("skips reports it can't place", () => {
+    expect(readWebhook(hook("messages", { statuses: [
+      { status: "sent", timestamp: "1763800000" }, { id: "w", status: "sent" }, { id: "w", status: "warning", timestamp: "1763800000" },
+    ] })).statuses).toEqual([]);
   });
 
   it("reads a reply sent from the Business app as going out to the contact", () => {
@@ -59,7 +81,7 @@ describe("readWebhook", () => {
   });
 
   it("survives junk", () => {
-    expect(readWebhook(null)).toEqual({ messages: [], contacts: [], disconnected: [] });
+    expect(readWebhook(null)).toEqual({ messages: [], statuses: [], contacts: [], disconnected: [] });
     expect(readWebhook({ entry: [{ changes: [{ field: "messages", value: { messages: [{ type: "text" }] } }] }] }).messages).toEqual([]);
   });
 });

@@ -1,10 +1,18 @@
-// Meta's copy of every WhatsApp message to and from BAM's number.
+// Messages to BAM's WhatsApp number, and what became of the ones it sent.
 //
-// Set this function's address as the callback URL in the Meta app dashboard
+// They can arrive two ways, both carrying Meta's own payload:
+//
+// 1. Passed on by the small Lovable project that receives for the WhatsApp
+//    connector, which can't deliver to this older kind of site. That project
+//    signs the exact body it sends: x-bam-signature is the hex HMAC-SHA256
+//    of it, made with WHATSAPP_RELAY_SECRET, which both projects hold.
+// 2. Straight from Meta, if BAM ever has its own Meta app. Set this function's address as the callback URL in the Meta app dashboard
 // (WhatsApp → Configuration), with WHATSAPP_VERIFY_TOKEN as the verify token,
 // and subscribe to messages, smb_message_echoes, history, smb_app_state_sync
 // and account_update. Meta signs each delivery with the app secret, stored
 // as META_APP_SECRET.
+//
+// Only whichever secrets are set are accepted.
 
 import { hmacHex, safeEqual, serviceClient } from "../_shared/booking.ts";
 import { readWebhook } from "../_shared/whatsappEvents.ts";
@@ -23,15 +31,28 @@ Deno.serve(async (req) => {
   }
   if (req.method !== "POST") return text("POST only", 405);
 
-  const secret = Deno.env.get("META_APP_SECRET");
+  const relayed = req.headers.get("x-bam-signature");
+  const secret = Deno.env.get(relayed ? "WHATSAPP_RELAY_SECRET" : "META_APP_SECRET");
   if (!secret) return text("Webhook not configured", 500);
   const raw = await req.text();
-  const signature = (req.headers.get("x-hub-signature-256") ?? "").replace(/^sha256=/, "");
+  const signature = (relayed ?? req.headers.get("x-hub-signature-256") ?? "").replace(/^sha256=/, "");
   if (!safeEqual(await hmacHex(secret, raw), signature)) return text("Bad signature", 401);
 
+  let payload: any;
+  try { payload = JSON.parse(raw); } catch { return text("Not JSON", 400); }
+  // Say so rather than accept a shape this can't read and lose what's in it.
+  if (!Array.isArray(payload?.entry)) return text('Expected Meta\'s payload: {"object", "entry": [...]}', 422);
+
   try {
-    const news = readWebhook(JSON.parse(raw));
+    const news = readWebhook(payload);
     const db = serviceClient();
+
+    if (news.statuses.length) {
+      // The same report can come twice; the first copy stays.
+      const { error } = await db.from("whatsapp_statuses")
+        .upsert(news.statuses, { onConflict: "wamid,status", ignoreDuplicates: true });
+      if (error) throw error;
+    }
 
     if (news.contacts.length) {
       const { error } = await db.from("whatsapp_contacts")
@@ -73,7 +94,7 @@ Deno.serve(async (req) => {
 
     return text("ok");
   } catch (e) {
-    // A 500 makes Meta deliver it again later.
+    // A 500 asks whoever delivered it to try again later.
     console.error(e);
     return text("Something went wrong", 500);
   }

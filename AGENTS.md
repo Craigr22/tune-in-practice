@@ -2,7 +2,8 @@
 
 - WhatsApp sends use the linked connector gateway, never separately supplied Meta tokens; all send actions require a server-validated admin session.
 - WhatsApp text replies require an incoming message from the connected business number within 24 hours; older conversations must use approved templates.
-- The classic site can display stored WhatsApp messages but cannot receive connector callbacks; live receiving requires the supported modern-stack upgrade.
+- The classic site cannot receive connector callbacks itself. A separate, newer Lovable project receives them and passes Meta's payload unchanged to the `whatsapp-webhook` function, signed with `WHATSAPP_RELAY_SECRET` (hex HMAC-SHA256 of the body in `x-bam-signature`). Receiving does not need this site upgraded.
+- WhatsApp delivery reports are one row per message and status in `whatsapp_statuses`, because they can arrive in any order and before the send is saved; read results through the `whatsapp_broadcast_outcomes` and `whatsapp_broadcast_counts` views.
 
 - Fire-and-forget database calls (`supabase.from(...)`, `supabase.rpc(...)`) must call `.then()` or be awaited — the builders are lazy and `void`-ing one never sends the request.
 - "Last opened" (`user_profiles.last_seen_at`) is marked from `useAuth` on load and when the app returns to the screen, throttled in `src/lib/appOpen.ts` — students keep the app open for days, so load-only tracking misses visits.

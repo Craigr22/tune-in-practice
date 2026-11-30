@@ -10,8 +10,11 @@ import {
 import { COURSES, ENQUIRY_STATUSES, KIND_LABEL, statusLabel, type Person } from "@/lib/people";
 import { usePeopleDatabase } from "@/hooks/usePeopleDatabase";
 import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
+import { WhatsAppHealth } from "@/components/admin/WhatsAppHealth";
+import { useBroadcastOutcomes, useDeliveryCounts } from "@/hooks/useWhatsAppDelivery";
+import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { useWhatsAppStatus, useBroadcastFailures, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
+import { useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
 import { fill, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
 import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
 
@@ -177,6 +180,8 @@ export default function WhatsApp() {
       )}
 
       {templatesQ.isSuccess && !usable.length && <p className="text-sm text-muted-foreground">No approved templates yet. Meta is reviewing the trial template; approval can take up to 48 hours.</p>}
+      <WhatsAppHealth />
+
       {/* 1 · the template */}
       <section className="border-t pt-4 space-y-4">
         <div className="font-medium">1 · Template</div>
@@ -195,6 +200,14 @@ export default function WhatsApp() {
               ))}
             </ul>
           </details>
+        )}
+
+        {template?.category === "MARKETING" && (
+          <p className="text-sm text-muted-foreground max-w-2xl">
+            This is a marketing template. Meta limits how many of these each person gets, so it can accept one and still not deliver it.
+            For news about someone's own classes, such as a reminder or a changed time, ask Meta to approve a utility template.
+            Offers and promotions must stay marketing.
+          </p>
         )}
 
         {template && vars.length > 0 && (
@@ -333,7 +346,7 @@ export default function WhatsApp() {
             <div>Meta accepted {result.sent}. Delivery is not yet confirmed. {result.failed.length > 0 && `${result.failed.length} failed:`}</div>
             {result.failed.length > 0 && (
               <ul className="text-muted-foreground max-h-40 overflow-y-auto">
-                {result.failed.map((f, i) => <li key={i}>{f.name ?? f.phone}: {f.error}</li>)}
+                {result.failed.map((f, i) => <li key={i}>{f.name ?? f.phone}: {failureReason(null, f.error)}</li>)}
               </ul>
             )}
           </div>
@@ -362,33 +375,57 @@ export default function WhatsApp() {
   );
 }
 
-/** What was sent before, and who it didn't reach. */
+/** What was sent before, and what became of each message. */
 function History() {
   const { data: broadcasts } = useBroadcasts();
+  const { data: counts = {} } = useDeliveryCounts((broadcasts ?? []).map((b) => b.id));
   const [open, setOpen] = useState<string | null>(null);
-  const { data: failures = [] } = useBroadcastFailures(open);
+  const outcomes = useBroadcastOutcomes(open);
   if (!broadcasts?.length) return null;
   return (
     <section className="border-t pt-4 space-y-2">
       <div className="font-medium">Sent before</div>
       <ul className="divide-y text-sm">
-        {broadcasts.map((b) => (
-          <li key={b.id} className="py-2">
-            <div className="flex flex-wrap items-baseline gap-x-3">
-              <span className="text-muted-foreground w-32">{when(b.created_at)}</span>
-              <span className="font-medium">{b.template_name}</span>
-              <span className="text-muted-foreground">
-                {b.sent} of {b.total} accepted by Meta
-                {b.failed > 0 && <> · <button className="underline" onClick={() => setOpen(open === b.id ? null : b.id)}>{b.failed} didn't go</button></>}
-              </span>
-            </div>
-            {open === b.id && (
-              <ul className="mt-1 pl-32 text-xs text-muted-foreground space-y-0.5">
-                {failures.map((f) => <li key={f.id}>{f.name ?? f.phone}: {f.error}</li>)}
-              </ul>
-            )}
-          </li>
-        ))}
+        {broadcasts.map((b) => {
+          const c = counts[b.id];
+          return (
+            <li key={b.id} className="py-2">
+              <div className="flex flex-wrap items-baseline gap-x-3">
+                <span className="text-muted-foreground w-32">{when(b.created_at)}</span>
+                <span className="font-medium">{b.template_name}</span>
+                <span className="text-muted-foreground">
+                  {c
+                    ? [
+                        `${c.reached} of ${b.total} delivered`,
+                        c.read > 0 && `${c.read} read`,
+                        c.failed > 0 && `${c.failed} failed`,
+                        c.waiting > 0 && `${c.waiting} not confirmed`,
+                      ].filter(Boolean).join(" · ")
+                    : `${b.sent} of ${b.total} accepted by Meta`}
+                </span>
+                <button className="underline text-muted-foreground" aria-expanded={open === b.id} onClick={() => setOpen(open === b.id ? null : b.id)}>
+                  {open === b.id ? "Hide people" : "See people"}
+                </button>
+              </div>
+              {open === b.id && (
+                outcomes.isError ? <p className="mt-1 text-xs text-destructive">Couldn't load: {(outcomes.error as Error).message}</p>
+                : outcomes.isLoading ? <p className="mt-1 text-xs text-muted-foreground">Loading…</p>
+                : (
+                  <ul className="mt-1 sm:pl-32 text-xs text-muted-foreground space-y-0.5 max-h-60 overflow-y-auto">
+                    {(outcomes.data ?? []).map((r) => (
+                      <li key={r.id} className="break-words">
+                        {r.name ?? r.phone}:{" "}
+                        <span className={r.outcome === "failed" ? "text-destructive" : ""}>
+                          {OUTCOME_LABEL[r.outcome]}{r.outcome === "failed" && `. ${failureReason(r.error_code, r.error)}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

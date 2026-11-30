@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useWhatsAppInbox, useWhatsAppMessages } from "@/hooks/useWhatsApp";
 import { useWhatsAppReply } from "@/hooks/useWhatsAppSender";
+import { useLastDeliveryReport, useMessageOutcomes } from "@/hooks/useWhatsAppDelivery";
+import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
 import { replyWindowOpen } from "../../../supabase/functions/_shared/whatsappReply";
 
 export function WhatsAppInbox() {
@@ -15,6 +17,10 @@ export function WhatsAppInbox() {
   const [draft, setDraft] = useState("");
   const messages = useWhatsAppMessages(phone);
   const reply = useWhatsAppReply();
+  const { data: lastReport } = useLastDeliveryReport();
+  const { data: outcomes = {} } = useMessageOutcomes((messages.data ?? []).filter((m) => m.direction === "out").map((m) => m.wamid));
+  // Anything Meta has sent here shows the receiver works.
+  const receiving = !!lastReport || (inbox.data ?? []).some((m) => m.direction === "in" && m.source === "live");
   const conversations = useMemo(() => {
     const seen = new Set<string>();
     return (inbox.data ?? []).filter((m) => {
@@ -36,7 +42,9 @@ export function WhatsAppInbox() {
       <h2 className="text-lg font-semibold">Messages</h2>
       <Button variant="outline" size="icon" aria-label="Refresh messages" onClick={() => { inbox.refetch(); messages.refetch(); }}><RefreshCw className="h-4 w-4" /></Button>
     </div>
-    <p className="text-sm text-muted-foreground">Live incoming messages are not connected yet. Saved conversations appear below.</p>
+    {!receiving && !inbox.isLoading && lastReport !== undefined && (
+      <p className="text-sm text-muted-foreground">Nothing has come in from WhatsApp yet, so replies people send won't show here. Messages sent from the portal appear below.</p>
+    )}
     {inbox.isError && <p className="text-destructive">{(inbox.error as Error).message}</p>}
     <div className="grid md:grid-cols-[18rem_1fr] border rounded-lg min-h-[32rem]">
       <aside className="border-b md:border-b-0 md:border-r p-3 space-y-3">
@@ -55,7 +63,11 @@ export function WhatsAppInbox() {
             {[...(messages.data ?? [])].reverse().map((m) => <div key={m.id} className={`max-w-[85%] rounded-lg p-3 ${m.direction === "out" ? "ml-auto bg-primary text-primary-foreground" : "bg-muted"}`}>
               <p className="text-xs font-medium mb-1">{m.direction === "out" ? "BAM" : "Incoming"}</p>
               <p className="whitespace-pre-wrap break-words text-sm">{m.body || `[${m.kind}]`}</p>
-              <p className="text-xs mt-2 opacity-70">{new Date(m.sent_at).toLocaleString()}</p>
+              <p className="text-xs mt-2 opacity-70">
+                {new Date(m.sent_at).toLocaleString()}
+                {outcomes[m.wamid] && ` · ${OUTCOME_LABEL[outcomes[m.wamid].outcome]}`}
+              </p>
+              {outcomes[m.wamid]?.outcome === "failed" && <p className="text-xs mt-1 break-words">{failureReason(outcomes[m.wamid].error_code, outcomes[m.wamid].error)}</p>}
             </div>)}
           </div>
           <p className="text-xs text-muted-foreground mb-2">{canReply ? "Reply window open" : "No incoming message in the last 24 hours. Use an approved template in Broadcasts."}</p>
