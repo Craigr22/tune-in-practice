@@ -44,6 +44,28 @@ export interface WebhookNews {
   contacts: ContactRow[];
   /** Business accounts (WABA ids) Meta says are no longer connected. */
   disconnected: string[];
+  /** Every kind of news it carried, including kinds that aren't kept. */
+  fields: string[];
+  /** Messages and reports that were there but couldn't be read, and why. */
+  skipped: string[];
+}
+
+/**
+ * What a delivery held, for the function's log. Counts, kinds and Meta's
+ * error codes only: never words, names, numbers or message references.
+ */
+export function summarise(news: WebhookNews): string {
+  const tally = (xs: string[]) => {
+    const n = new Map<string, number>();
+    for (const x of xs) n.set(x, (n.get(x) ?? 0) + 1);
+    return [...n].map(([k, v]) => `${k}=${v}`).join(",") || "none";
+  };
+  return [
+    `fields: ${tally(news.fields)}`,
+    `messages: ${tally(news.messages.map((m) => m.direction))}`,
+    `reports: ${tally(news.statuses.map((s) => (s.error_code ? `${s.status}(${s.error_code})` : s.status)))}`,
+    `skipped: ${tally(news.skipped)}`,
+  ].join("; ");
 }
 
 const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");
@@ -104,11 +126,12 @@ function toStatus(s: any, phoneNumberId: string): StatusRow | null {
 }
 
 export function readWebhook(payload: any): WebhookNews {
-  const news: WebhookNews = { messages: [], statuses: [], contacts: [], disconnected: [] };
+  const news: WebhookNews = { messages: [], statuses: [], contacts: [], disconnected: [], fields: [], skipped: [] };
   for (const entry of payload?.entry ?? []) {
     for (const change of entry?.changes ?? []) {
       const field = change?.field;
       const v = change?.value ?? {};
+      news.fields.push(String(field ?? "missing").slice(0, 40));
       const phoneNumberId = String(v.metadata?.phone_number_id ?? "");
       const business = String(v.metadata?.display_phone_number ?? "");
 
@@ -122,11 +145,15 @@ export function readWebhook(payload: any): WebhookNews {
         for (const m of v.messages ?? []) {
           const row = toRow(m, { phoneNumberId, business, source: "live", names });
           if (row) news.messages.push(row);
+          // Meta leaves the number out for some people who use a username.
+          else news.skipped.push(m?.id && m?.timestamp && !m.from ? "message without a phone number" : "incomplete message");
         }
         for (const s of v.statuses ?? []) {
           const row = toStatus(s, phoneNumberId);
           if (row) news.statuses.push(row);
+          else news.skipped.push("unreadable report");
         }
+        if (!v.messages?.length && !v.statuses?.length) news.skipped.push("no messages or reports inside");
       } else if (field === "smb_message_echoes") {
         for (const m of v.message_echoes ?? []) {
           const row = toRow({ ...m, from: m.from ?? business }, { phoneNumberId, business, source: "live", names });

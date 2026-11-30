@@ -15,7 +15,7 @@
 // Only whichever secrets are set are accepted.
 
 import { hmacHex, safeEqual, serviceClient } from "../_shared/booking.ts";
-import { readWebhook } from "../_shared/whatsappEvents.ts";
+import { readWebhook, summarise } from "../_shared/whatsappEvents.ts";
 
 const text = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
 
@@ -92,7 +92,10 @@ Deno.serve(async (req) => {
         .eq("waba_id", waba).is("disconnected_at", null);
     }
 
-    return text("ok");
+    // Accepting a delivery doesn't mean anything in it was kept, so say what was.
+    const summary = summarise(news);
+    console.log(`WhatsApp delivery (${relayed ? "relayed" : "direct"}): ${summary}`);
+    return text(`ok; ${summary}`);
   } catch (e) {
     // A 500 asks whoever delivered it to try again later.
     console.error(e);

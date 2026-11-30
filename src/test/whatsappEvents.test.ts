@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { messageText, readWebhook } from "../../supabase/functions/_shared/whatsappEvents";
+import { messageText, readWebhook, summarise } from "../../supabase/functions/_shared/whatsappEvents";
 
 const BIZ = "919820000000";
 const meta = { display_phone_number: BIZ, phone_number_id: "PNID" };
@@ -81,8 +81,27 @@ describe("readWebhook", () => {
   });
 
   it("survives junk", () => {
-    expect(readWebhook(null)).toEqual({ messages: [], statuses: [], contacts: [], disconnected: [] });
+    expect(readWebhook(null)).toEqual({ messages: [], statuses: [], contacts: [], disconnected: [], fields: [], skipped: [] });
     expect(readWebhook({ entry: [{ changes: [{ field: "messages", value: { messages: [{ type: "text" }] } }] }] }).messages).toEqual([]);
+  });
+});
+
+describe("summarise", () => {
+  it("says what was kept without giving anything private away", () => {
+    const line = summarise(readWebhook(hook("messages", {
+      contacts: [{ wa_id: "919811112222", profile: { name: "Asha" } }],
+      messages: [{ from: "919811112222", id: "wamid.secret", timestamp: "1763800000", type: "text", text: { body: "Private words" } }],
+      statuses: [{ id: "wamid.out", status: "failed", timestamp: "1763800000", errors: [{ code: 131042, title: "Pay" }] }],
+    })));
+    expect(line).toBe("fields: messages=1; messages: in=1; reports: failed(131042)=1; skipped: none");
+  });
+
+  it("shows when a delivery was accepted but nothing in it could be kept", () => {
+    const of = (field: string, value: Record<string, unknown>) => summarise(readWebhook(hook(field, value)));
+    expect(of("messages", { messages: [{ from_user_id: "IN.1", id: "w", timestamp: "1763800000", type: "text", text: { body: "Hi" } }] }))
+      .toMatch(/messages: none.*skipped: message without a phone number=1/);
+    expect(of("messages", {})).toMatch(/skipped: no messages or reports inside=1/);
+    expect(of("standby", { messages: [{}] })).toMatch(/^fields: standby=1; messages: none/);
   });
 });
 
