@@ -1507,6 +1507,36 @@ export type Database = {
         }
         Relationships: []
       }
+      whatsapp_statuses: {
+        Row: {
+          at: string
+          error: string | null
+          error_code: number | null
+          phone_number_id: string
+          received_at: string
+          status: string
+          wamid: string
+        }
+        Insert: {
+          at: string
+          error?: string | null
+          error_code?: number | null
+          phone_number_id: string
+          received_at?: string
+          status: string
+          wamid: string
+        }
+        Update: {
+          at?: string
+          error?: string | null
+          error_code?: number | null
+          phone_number_id?: string
+          received_at?: string
+          status?: string
+          wamid?: string
+        }
+        Relationships: []
+      }
       whatsapp_tokens: {
         Row: {
           access_token: string
@@ -1535,7 +1565,44 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      whatsapp_broadcast_counts: {
+        Row: {
+          broadcast_id: string | null
+          failed: number | null
+          reached: number | null
+          read: number | null
+          waiting: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_broadcast_recipients_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_broadcasts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_broadcast_outcomes: {
+        Row: {
+          broadcast_id: string | null
+          error: string | null
+          error_code: number | null
+          id: string | null
+          name: string | null
+          outcome: string | null
+          phone: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_broadcast_recipients_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_broadcasts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       class_photo_batch: { Args: { _name: string }; Returns: string }
