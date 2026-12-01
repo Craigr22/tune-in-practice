@@ -1,21 +1,18 @@
-# Live WhatsApp receiving: prepared upgrade scope
+# Live WhatsApp receiving
 
-## Current state
-- BAM's connector is linked to the portal for server-side template sending and replies.
-- The Messages tab reads existing WhatsApp message records. It does not yet receive new connector deliveries on the classic site.
-- Free-form replies are checked on the server against the last incoming message for the connected number; older conversations need approved templates.
+The site upgrade once planned here is not needed for WhatsApp, and must not be started for it.
 
-## Upgrade work
-1. Run the supported in-place Classic-to-TanStack Start upgrade through its approval gate. Preserve the student and teacher pages, nested Finance layout, admin access checks, enquiry records, custom theme, page metadata and login redirects.
-2. Preserve practice notifications and installed-app behaviour; explicitly check the existing service worker before changing entry points.
-3. Add the supported public WhatsApp callback at `/api/public/whatsapp/webhook`, verify connector delivery signatures and deduplicate delivery IDs.
-4. Save incoming messages and delivery statuses, connect BAM's Incoming messages destination to this project, and then test from the supplied trial phone.
-5. Verify receiving, reply sending and recipient delivery end-to-end before publishing; request history sync only after the receiver is live and only if the connection remains eligible.
+## How it works
+1. The WhatsApp connector only delivers to newer (TanStack Start) projects, so a separate project, the receiver, takes its deliveries. It is the one selected under Incoming messages, and must stay published.
+2. The receiver checks the connector's signature, then posts Meta's original payload to this project's `whatsapp-webhook` edge function. It signs the exact body: `x-bam-signature` is the hex HMAC-SHA256 made with `WHATSAPP_RELAY_SECRET`, which both projects hold.
+3. `whatsapp-webhook` saves incoming messages to `whatsapp_messages` and delivery reports to `whatsapp_statuses`. It logs what each delivery held, with no private details.
+4. This project stays linked to the same connection and does all the sending, through `whatsapp-send`.
 
-## Scope and acceptance
-- Keep current database records and access policies intact.
-- Retain all routes and nested layouts, including the 8 existing functions' external callback addresses where required.
-- Confirm current student practice and teacher/admin flows still work after the upgrade.
-- Completion requires a real incoming message in the Messages tab, a reply sent from the portal, and delivery evidence for that reply.
+## Checking a problem
+- A 200 from `whatsapp-webhook` means the delivery was accepted, not that anything in it was saved. Read its `WhatsApp delivery` log line.
+- 401: wrong secret or signature. 422: not Meta's payload shape. 500: the secret is missing or a save failed.
+- Delivery reports don't appear as new chats under Messages. They update messages already sent.
+- A sender whose phone number Meta leaves out (some people with usernames) can't be saved yet; the log line says so.
 
-The upgrade is prepared, not executed in this change. Starting it requires the platform upgrade approval card; preparation approval does not switch the site's framework.
+## Still to confirm
+A real incoming message in the Messages tab, a reply sent from the portal, and a delivery report for that reply.

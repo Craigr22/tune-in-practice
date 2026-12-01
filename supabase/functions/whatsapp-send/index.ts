@@ -95,7 +95,7 @@ Deno.serve(async (req) => {
     if (action === "connection") {
       if (s.missing.length) return json({ missing: s.missing });
       const phone = await meta("phone_number?fields=display_phone_number,verified_name,status");
-      return json({ missing: [], phone, receiving: false });
+      return json({ missing: [], phone });
     }
     if (action === "health") {
       if (s.missing.length) return json({ error: "BAM's WhatsApp connection isn't linked yet" }, 400);

@@ -16,7 +16,7 @@ export async function callWhatsApp(body: Record<string, unknown>) {
 }
 
 export function useWhatsAppStatus() {
-  return useQuery({ queryKey: ["whatsapp-status"], retry: false, queryFn: () => callWhatsApp({ action: "connection" }) as Promise<{ missing: string[]; phone?: { display_phone_number: string; verified_name: string; status: string }; receiving?: boolean }> });
+  return useQuery({ queryKey: ["whatsapp-status"], retry: false, queryFn: () => callWhatsApp({ action: "connection" }) as Promise<{ missing: string[]; phone?: { display_phone_number: string; verified_name: string; status: string }}> });
 }
 
 /** Meta's own view of whether BAM can send. Only fetched when asked for. */
