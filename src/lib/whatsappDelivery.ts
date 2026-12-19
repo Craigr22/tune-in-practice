@@ -10,6 +10,7 @@ const MEANING: Record<number, string> = {
   131048: "Meta has restricted this number's sending, possibly after blocks or spam reports",
   131049: "Meta chose not to deliver this marketing message. Sending it again straight away may not help",
   131050: "They've turned off marketing messages. Don't send them more",
+  131053: "Meta couldn't fetch the picture sent with it. Add the picture again from the portal and resend",
 };
 
 /**

@@ -10,6 +10,7 @@ describe("failureReason", () => {
   });
   it("uses Meta's own words for a code it doesn't know", () => {
     expect(failureReason(null, 'WhatsApp [400]: {"error":{"message":"Say \\"hi\\"","code":100}}')).toBe('Say "hi" (100)');
+    expect(failureReason(131053, "Media upload error")).toMatch(/couldn't fetch the picture.*\(131053\)/);
     expect(failureReason(999, "Odd")).toBe("Odd (999)");
     expect(failureReason(null, "Not a WhatsApp number")).toBe("Not a WhatsApp number");
     expect(failureReason(null, null)).toBe("Meta gave no reason");

@@ -1,7 +1,8 @@
 // Sending a WhatsApp template to a group of people the admin picked.
 //
 // Lists the number's approved templates, then sends one to each person with
-// their own values in its blanks, recording who got it and who didn't. Each
+// their own values in its blanks (and the picture, for a template with one),
+// recording who got it and who didn't. Each
 // enquiry it reaches is noted in that enquiry's history as contact.
 //
 // Uses the linked WhatsApp connector. Every call requires a signed-in admin.
@@ -12,7 +13,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { replyWindowOpen } from "../_shared/whatsappReply.ts";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-import { fill, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../_shared/whatsappTemplates.ts";
+import { fill, isPortalPicture, PICTURE_MAX_BYTES, PICTURE_TYPES, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../_shared/whatsappTemplates.ts";
 
 const MAX_RECIPIENTS = 1000;
 /** Messages in flight at once: well inside Meta's limit, and kind to the function's time. */
@@ -49,6 +50,26 @@ async function listTemplates(): Promise<Template[]> {
   } while (after);
   return out;
 }
+/**
+ * Why Meta won't be able to fetch the picture, or null when it can. Checked
+ * once before anything goes out: Meta accepts a message first and fetches
+ * the picture later, so a bad link only shows up as every message failing.
+ */
+async function pictureProblem(link: string): Promise<string | null> {
+  try {
+    const res = await fetch(link);
+    const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const size = Number(res.headers.get("content-length") ?? 0);
+    await res.body?.cancel();
+    if (!res.ok) return `The picture's link doesn't open (${res.status}). Add the picture again`;
+    if (!PICTURE_TYPES.includes(type)) return "The picture must be a JPEG or PNG";
+    if (size > PICTURE_MAX_BYTES) return "The picture must be 5 MB or smaller";
+    return null;
+  } catch {
+    return "The picture's link couldn't be checked. Try again";
+  }
+}
+
 const RecipientSchema = z.object({
   name: z.string().max(255).optional(), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"),
   student_id: z.string().uuid().nullable().optional(), enquiry_id: z.string().uuid().nullable().optional(),
@@ -59,7 +80,7 @@ const BodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("connection") }),
   z.object({ action: z.literal("health") }),
   z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().min(1).max(4096) }),
-  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
+  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture: z.string().url().max(2048).nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
 ]);
 
 interface Recipient {
@@ -149,6 +170,14 @@ Deno.serve(async (req) => {
       if (template.status !== "APPROVED") return json({ error: `That template is ${template.status.toLowerCase()}, not approved` }, 400);
       const shape = templateShape(template);
       if (shape.unsupported) return json({ error: `This template can't be sent from the portal: ${shape.unsupported.toLowerCase()}` }, 400);
+      let picture: string | null = null;
+      if (shape.headerImage) {
+        picture = input.picture ?? null;
+        if (!picture) return json({ error: "This template has a picture. Add it before sending" }, 400);
+        if (!isPortalPicture(picture, Deno.env.get("SUPABASE_URL"))) return json({ error: "Add the picture from the portal; a link from elsewhere may not open for Meta" }, 400);
+        const problem = await pictureProblem(picture);
+        if (problem) return json({ error: problem }, 400);
+      }
       const needed = [...shape.headerVars, ...shape.bodyVars];
       const phone = await meta("phone_number?fields=display_phone_number");
 
@@ -159,7 +188,11 @@ Deno.serve(async (req) => {
         language: template.language,
         preview: fill(body, list[0].values),
         total: list.length,
+        ...(picture ? { picture_url: picture } : {}),
       }).select("id").single();
+      if (bErr && picture && /picture_url/.test(bErr.message ?? "")) {
+        return json({ error: "Sending pictures isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
+      }
       if (bErr) throw bErr;
 
       const results: { name?: string; phone: string; student_id?: string | null; enquiry_id?: string | null; status: "sent" | "failed"; error: string | null; wamid: string | null }[] = [];
@@ -177,7 +210,7 @@ Deno.serve(async (req) => {
               recipient_type: "individual",
               to,
               type: "template",
-              template: templatePayload(template, r.values),
+              template: templatePayload(template, r.values, picture),
             }),
           });
           const wamid = sent?.messages?.[0]?.id;
@@ -202,7 +235,7 @@ Deno.serve(async (req) => {
         const { error } = await db.from("whatsapp_messages").upsert(sent.slice(i, i + 500).map((r) => ({
           wamid: r.wamid, phone_number_id: phone.id, direction: "out", contact_phone: toWhatsAppNumber(r.phone),
           contact_name: r.name ?? null, kind: "template", body: fill(body, valuesByPhone.get(toWhatsAppNumber(r.phone)) ?? {}),
-          sent_at: new Date().toISOString(), source: "live",
+          sent_at: new Date().toISOString(), source: "live", ...(picture ? { picture_url: picture } : {}),
         })), { onConflict: "wamid", ignoreDuplicates: true });
         if (error) warnings.push("Some accepted messages could not be saved in Messages; do not resend them.");
       }
