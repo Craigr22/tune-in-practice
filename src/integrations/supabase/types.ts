@@ -173,6 +173,7 @@ export type Database = {
       }
       batches: {
         Row: {
+          audience: string | null
           code: string | null
           day_of_week: number
           duration_min: number
@@ -181,6 +182,7 @@ export type Database = {
           is_active: boolean
           location_id: string
           max_students: number
+          on_website: boolean
           photo_path: string | null
           photo_taken_on: string | null
           semester_end: string | null
@@ -190,6 +192,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          audience?: string | null
           code?: string | null
           day_of_week: number
           duration_min?: number
@@ -198,6 +201,7 @@ export type Database = {
           is_active?: boolean
           location_id: string
           max_students?: number
+          on_website?: boolean
           photo_path?: string | null
           photo_taken_on?: string | null
           semester_end?: string | null
@@ -206,6 +210,7 @@ export type Database = {
           teacher_id?: string | null
         }
         Update: {
+          audience?: string | null
           code?: string | null
           day_of_week?: number
           duration_min?: number
@@ -214,6 +219,7 @@ export type Database = {
           is_active?: boolean
           location_id?: string
           max_students?: number
+          on_website?: boolean
           photo_path?: string | null
           photo_taken_on?: string | null
           semester_end?: string | null
@@ -1211,6 +1217,45 @@ export type Database = {
         }
         Relationships: []
       }
+      trial_classes: {
+        Row: {
+          created_at: string
+          duration_min: number
+          id: string
+          instrument_id: string
+          is_open: boolean
+          places: number
+          starts_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          duration_min?: number
+          id?: string
+          instrument_id: string
+          is_open?: boolean
+          places?: number
+          starts_at: string
+        }
+        Update: {
+          created_at?: string
+          duration_min?: number
+          id?: string
+          instrument_id?: string
+          is_open?: boolean
+          places?: number
+          starts_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trial_classes_instrument_id_fkey"
+            columns: ["instrument_id"]
+            isOneToOne: false
+            referencedRelation: "instruments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_profiles: {
         Row: {
           email: string | null
@@ -1262,12 +1307,14 @@ export type Database = {
         Row: {
           age_group: string | null
           amount: number
-          batch_id: string
+          batch_id: string | null
           created_at: string
           currency: string
           email: string | null
+          enquiry_id: string | null
           id: string
           initial_password: string | null
+          kind: string
           notes: string | null
           paid_at: string | null
           parent_name: string | null
@@ -1275,20 +1322,24 @@ export type Database = {
           razorpay_order_id: string | null
           razorpay_payment_id: string | null
           status: string
+          student_age: number | null
           student_id: string | null
           student_name: string
+          trial_class_id: string | null
           username: string | null
         }
         ComputedFields: never
         Insert: {
           age_group?: string | null
           amount: number
-          batch_id: string
+          batch_id?: string | null
           created_at?: string
           currency?: string
           email?: string | null
+          enquiry_id?: string | null
           id?: string
           initial_password?: string | null
+          kind?: string
           notes?: string | null
           paid_at?: string | null
           parent_name?: string | null
@@ -1296,19 +1347,23 @@ export type Database = {
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
           status?: string
+          student_age?: number | null
           student_id?: string | null
           student_name: string
+          trial_class_id?: string | null
           username?: string | null
         }
         Update: {
           age_group?: string | null
           amount?: number
-          batch_id?: string
+          batch_id?: string | null
           created_at?: string
           currency?: string
           email?: string | null
+          enquiry_id?: string | null
           id?: string
           initial_password?: string | null
+          kind?: string
           notes?: string | null
           paid_at?: string | null
           parent_name?: string | null
@@ -1316,8 +1371,10 @@ export type Database = {
           razorpay_order_id?: string | null
           razorpay_payment_id?: string | null
           status?: string
+          student_age?: number | null
           student_id?: string | null
           student_name?: string
+          trial_class_id?: string | null
           username?: string | null
         }
         Relationships: [
@@ -1329,38 +1386,55 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "website_bookings_enquiry_id_fkey"
+            columns: ["enquiry_id"]
+            isOneToOne: false
+            referencedRelation: "enquiries"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "website_bookings_student_id_fkey"
             columns: ["student_id"]
             isOneToOne: false
             referencedRelation: "students"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "website_bookings_trial_class_id_fkey"
+            columns: ["trial_class_id"]
+            isOneToOne: false
+            referencedRelation: "trial_classes"
+            referencedColumns: ["id"]
+          },
         ]
       }
       website_fees: {
         Row: {
-          amount: number
+          amount: number | null
           fee_cycle: Database["public"]["Enums"]["fee_cycle"]
           instrument_id: string
           is_active: boolean
           registration_fee: number
+          trial_fee: number | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
-          amount: number
+          amount?: number | null
           fee_cycle?: Database["public"]["Enums"]["fee_cycle"]
           instrument_id: string
           is_active?: boolean
           registration_fee?: number
+          trial_fee?: number | null
           updated_at?: string
         }
         Update: {
-          amount?: number
+          amount?: number | null
           fee_cycle?: Database["public"]["Enums"]["fee_cycle"]
           instrument_id?: string
           is_active?: boolean
           registration_fee?: number
+          trial_fee?: number | null
           updated_at?: string
         }
         Relationships: [
@@ -1879,6 +1953,24 @@ export type Database = {
         Returns: undefined
       }
       teaches_batch: { Args: { _batch_id: string }; Returns: boolean }
+      website_booking: {
+        Args: { p_id: string }
+        Returns: {
+          amount: number
+          day_of_week: number
+          duration_min: number
+          id: string
+          instrument: string
+          kind: string
+          start_time: string
+          starts_at: string
+          starts_on: string
+          status: string
+          student_name: string
+          teacher: string
+          username: string
+        }[]
+      }
       website_teachers: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1890,6 +1982,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: {
           address: string
+          audience: string
           batch_id: string
           code: string
           day_of_week: number
@@ -1903,6 +1996,17 @@ export type Database = {
           start_time: string
           starts_on: string
           teacher: string
+        }[]
+      }
+      website_trials: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          duration_min: number
+          fee: number
+          instrument: string
+          seats_left: number
+          starts_at: string
+          trial_id: string
         }[]
       }
     }
