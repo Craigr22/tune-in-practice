@@ -25,6 +25,8 @@ export interface WhatsAppMessage {
   source: "live" | "history";
   contact_phone?: string;
   contact_name?: string | null;
+  /** The picture sent with a template, when it had one. */
+  picture_url?: string | null;
 }
 
 export function useWhatsAppInbox() {
@@ -69,12 +71,16 @@ export function useWhatsAppMessages(phone: string | null | undefined) {
     enabled: !!key && key.length === 10,
     refetchInterval: 30_000,
     queryFn: async (): Promise<WhatsAppMessage[]> => {
-      const { data, error } = await (supabase as any)
+      const read = (columns: string) => (supabase as any)
         .from("whatsapp_messages")
-        .select("id, wamid, direction, kind, body, sent_at, source")
+        .select(columns)
         .eq("phone_key", key)
         .order("sent_at", { ascending: false })
         .limit(100);
+      const columns = "id, wamid, direction, kind, body, sent_at, source";
+      let { data, error } = await read(`${columns}, picture_url`);
+      // Until the pictures update is applied, read the messages without them.
+      if (error && /picture_url/.test(error.message ?? "")) ({ data, error } = await read(columns));
       if (error) {
         if (notMigrated(error)) return [];
         throw error;

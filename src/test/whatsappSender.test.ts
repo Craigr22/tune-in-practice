@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blanks, fill, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
+import { blanks, fill, isPortalPicture, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
 import { limitRecipients, recipientsFor, valueFor } from "@/lib/broadcast";
 import { replyWindowOpen } from "../../supabase/functions/_shared/whatsappReply";
 import type { Person } from "@/lib/people";
@@ -56,12 +56,47 @@ describe("templates", () => {
   });
 
   it("reads a template's header and body blanks", () => {
-    expect(templateShape(template())).toEqual({ headerVars: ["1"], bodyVars: ["1", "2", "3"], unsupported: null });
+    expect(templateShape(template())).toEqual({ headerVars: ["1"], bodyVars: ["1", "2", "3"], headerImage: false, unsupported: null });
   });
 
-  it("won't send templates that need more than text", () => {
-    expect(templateShape(template({ components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi" }] })).unsupported)
-      .toBe("It has a picture header");
+  it("sends a picture template, with the picture as its header", () => {
+    const pictured = template({ components: [
+      { type: "HEADER", format: "IMAGE", example: { header_handle: ["https://scontent.whatsapp.net/sample.jpg"] } },
+      { type: "BODY", text: "Happy new year, {{1}}!" },
+    ] });
+    expect(templateShape(pictured)).toEqual({ headerVars: [], bodyVars: ["1"], headerImage: true, unsupported: null });
+    const link = "https://abc.supabase.co/storage/v1/object/public/whatsapp_media/broadcasts/x.jpg";
+    expect(templatePayload(pictured, { "1": "Asha" }, link).components).toEqual([
+      { type: "header", parameters: [{ type: "image", image: { link } }] },
+      { type: "body", parameters: [{ type: "text", text: "Asha" }] },
+    ]);
+  });
+
+  it("never sends a picture template without its picture", () => {
+    const pictured = template({ components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi" }] });
+    expect(() => templatePayload(pictured, {})).toThrow(/needs a picture/);
+    expect(() => templatePayload(pictured, {}, "")).toThrow(/needs a picture/);
+  });
+
+  it("sends only pictures the portal stored in its own public bucket", () => {
+    const project = "https://abc.supabase.co";
+    expect(isPortalPicture(`${project}/storage/v1/object/public/whatsapp_media/broadcasts/x.jpg`, project)).toBe(true);
+    // Meta's sample picture for the template refuses Meta's own download.
+    expect(isPortalPicture("https://scontent.whatsapp.net/v/t61/sample.jpg", project)).toBe(false);
+    expect(isPortalPicture("https://other.supabase.co/storage/v1/object/public/whatsapp_media/x.jpg", project)).toBe(false);
+    expect(isPortalPicture(`${project}/storage/v1/object/public/class_photos/x.jpg`, project)).toBe(false);
+    expect(isPortalPicture(`${project}/storage/v1/object/sign/whatsapp_media/x.jpg`, project)).toBe(false);
+    expect(isPortalPicture("http://abc.supabase.co/storage/v1/object/public/whatsapp_media/x.jpg", "http://abc.supabase.co")).toBe(false);
+    expect(isPortalPicture("not a link", project)).toBe(false);
+    expect(isPortalPicture(null, project)).toBe(false);
+    expect(isPortalPicture(`${project}/storage/v1/object/public/whatsapp_media/x.jpg`, undefined)).toBe(false);
+  });
+
+  it("won't send templates that need more than text or a picture", () => {
+    expect(templateShape(template({ components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi" }] })).unsupported)
+      .toBe("It has a video header");
+    expect(templateShape(template({ components: [{ type: "HEADER", format: "DOCUMENT" }, { type: "BODY", text: "Hi" }] })).unsupported)
+      .toBe("It has a document header");
     expect(templateShape(template({ components: [{ type: "BODY", text: "Hi" }, { type: "BUTTONS", buttons: [{ type: "URL", url: "https://x.in/{{1}}" }] }] })).unsupported)
       .toMatch(/link button/);
     expect(templateShape(template({ components: [{ type: "BODY", text: "Hi" }, { type: "BUTTONS", buttons: [{ type: "URL", url: "https://x.in" }] }] })).unsupported)

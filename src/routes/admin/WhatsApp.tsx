@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Send } from "lucide-react";
+import { type ChangeEvent, useEffect, useMemo, useState } from "react";
+import { ImagePlus, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,8 @@ import { WhatsAppHealth } from "@/components/admin/WhatsAppHealth";
 import { useBroadcastOutcomes, useDeliveryCounts } from "@/hooks/useWhatsAppDelivery";
 import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
-import { fill, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
+import { useAddWhatsAppPicture, useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
+import { fill, PICTURE_TYPES, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
 import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
 
 type View = "all" | "students" | "enquiries" | "former";
@@ -51,10 +51,28 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
   const shape = template ? templateShape(template) : null;
   const vars = shape ? [...new Set([...shape.headerVars, ...shape.bodyVars])] : [];
   const [rules, setRules] = useState<Record<string, BlankRule>>({});
+  // A template with a picture header needs the picture with every send.
+  const [picture, setPicture] = useState<string | null>(null);
+  const [referenceBroken, setReferenceBroken] = useState(false);
+  const addPicture = useAddWhatsAppPicture();
   useEffect(() => {
     setRules(Object.fromEntries(vars.map((v, i) => [v, defaultRule(i)])));
+    setPicture(null);
+    setReferenceBroken(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosenKey]);
+  /** The picture Meta approved the template with: shown to match, never sent. */
+  const approvedPicture = template?.components.find((c) => c.type === "HEADER")?.example?.header_handle?.[0];
+  const onPicture = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      setPicture(await addPicture.mutateAsync(file));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't add the picture");
+    }
+  };
   const setRule = (v: string, patch: Partial<BlankRule>) => setRules((r) => ({ ...r, [v]: { ...r[v], ...patch } }));
 
   /* ---------- who it goes to ---------- */
@@ -119,6 +137,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
 
   const blockers = [
     !template && "Choose a template",
+    shape?.headerImage && !picture && "Add the template's picture",
     template && vars.some((v) => rules[v]?.source === "fixed" && !rules[v]?.text.trim()) && "Fill in the text for every blank",
     template && recipients.some((r) => vars.some((v) => !r.values[v]?.trim())) && "Fill every blank for the selected recipients",
     !recipients.length && (mode === "trial" ? "Enter a valid trial phone number" : "Tick people and choose a valid send count"),
@@ -131,7 +150,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     setConfirm(false);
     if (!template) return;
     try {
-      const r = await send.mutateAsync({ template, recipients });
+      const r = await send.mutateAsync({ template, recipients, picture: shape?.headerImage ? picture : null });
       setResult(r);
       if (r.warning) toast.warning(r.warning);
       if (r.failed.length) toast.error(`Meta accepted ${r.sent}; ${r.failed.length} failed`);
@@ -208,6 +227,33 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
             For news about someone's own classes, such as a reminder or a changed time, ask Meta to approve a utility template.
             Offers and promotions must stay marketing.
           </p>
+        )}
+
+        {shape?.headerImage && (
+          <div className="space-y-2">
+            <div className="text-sm text-muted-foreground">Picture</div>
+            <p className="text-sm text-muted-foreground max-w-2xl">
+              This template has a picture, sent with every message. Add it here as a JPEG or PNG of up to 5 MB.
+              It is kept at a public link so Meta can fetch it.
+            </p>
+            <div className="flex flex-wrap items-end gap-4">
+              {picture ? (
+                <img src={picture} alt="The picture that will be sent" className="h-32 max-w-full w-auto rounded border bg-muted object-contain" />
+              ) : approvedPicture && !referenceBroken ? (
+                <figure className="space-y-1">
+                  <img src={approvedPicture} alt="The picture Meta approved with this template" onError={() => setReferenceBroken(true)} className="h-32 max-w-full w-auto rounded border bg-muted object-contain opacity-70" />
+                  <figcaption className="text-xs text-muted-foreground">Approved with this picture. Add it again to send it.</figcaption>
+                </figure>
+              ) : null}
+              <Button asChild variant="outline" disabled={addPicture.isPending}>
+                <label className="cursor-pointer">
+                  <input type="file" accept={PICTURE_TYPES.join(",")} className="sr-only" onChange={onPicture} disabled={addPicture.isPending} />
+                  <ImagePlus className="w-4 h-4 mr-1.5" />
+                  {addPicture.isPending ? "Adding…" : picture ? "Change picture" : "Add picture"}
+                </label>
+              </Button>
+            </div>
+          </div>
         )}
 
         {template && vars.length > 0 && (
@@ -327,6 +373,9 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
         {template && sample ? (
           <div className="max-w-md rounded-lg bg-muted border p-3 text-sm space-y-1">
             <div className="text-xs text-muted-foreground">What {sample.name} will get</div>
+            {shape?.headerImage && (picture
+              ? <img src={picture} alt="" className="w-full rounded" />
+              : <div className="rounded border border-dashed bg-background p-6 text-center text-xs text-muted-foreground">Picture not added yet</div>)}
             {header && <div className="font-semibold">{fill(header, sample.values)}</div>}
             <div className="whitespace-pre-line">{fill(body, sample.values)}</div>
             {footer && <div className="text-xs text-muted-foreground">{footer}</div>}
@@ -361,6 +410,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
           <AlertDialogHeader>
             <AlertDialogTitle>Send “{template?.name}” to {recipients.length.toLocaleString()} {recipients.length === 1 ? "person" : "people"}?</AlertDialogTitle>
             <AlertDialogDescription>
+              {shape?.headerImage && "Each message includes the picture shown in the preview. "}
               Messages go out from BAM’s WhatsApp number and can’t be taken back. Meta may charge for template messages. Acceptance does not confirm delivery.
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
-import type { Template } from "../../supabase/functions/_shared/whatsappTemplates";
+import { PICTURE_MAX_BYTES, PICTURE_TYPES, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
 import type { Recipient } from "@/lib/broadcast";
 import type { AccountHealth } from "@/lib/whatsappDelivery";
 
@@ -60,10 +60,11 @@ export interface SendResult {
 export function useSendTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { template: Template; recipients: Recipient[] }) =>
+    mutationFn: (args: { template: Template; recipients: Recipient[]; picture?: string | null }) =>
       callWhatsApp({
         action: "send",
         template: { name: args.template.name, language: args.template.language },
+        ...(args.picture ? { picture: args.picture } : {}),
         recipients: args.recipients,
       }) as Promise<SendResult>,
     onSuccess: () => {
@@ -102,6 +103,28 @@ export function useBroadcasts() {
         throw error;
       }
       return data ?? [];
+    },
+  });
+}
+
+/**
+ * Store a picture for a template that has one, and give back the public
+ * link Meta will fetch it from. JPEG or PNG, 5 MB at most: Meta's limits.
+ */
+export function useAddWhatsAppPicture() {
+  return useMutation({
+    mutationFn: async (file: File): Promise<string> => {
+      if (!PICTURE_TYPES.includes(file.type)) throw new Error("Choose a JPEG or PNG picture");
+      if (file.size > PICTURE_MAX_BYTES) throw new Error("The picture must be 5 MB or smaller");
+      const path = `broadcasts/${crypto.randomUUID()}.${file.type === "image/png" ? "png" : "jpg"}`;
+      const { error } = await supabase.storage
+        .from("whatsapp_media")
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (error) {
+        if (/bucket not found/i.test(error.message ?? "")) throw new Error("Sending pictures isn't switched on yet: the database update hasn't been applied.");
+        throw error;
+      }
+      return supabase.storage.from("whatsapp_media").getPublicUrl(path).data.publicUrl;
     },
   });
 }
