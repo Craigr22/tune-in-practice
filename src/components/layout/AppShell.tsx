@@ -62,6 +62,7 @@ const TopNav = () => {
           { to: "/admin/people", label: "People", active: isActive("/admin/people") },
           { to: "/admin/database", label: "Database", active: isActive("/admin/database") },
           { to: "/admin/whatsapp", label: "WhatsApp", active: isActive("/admin/whatsapp") },
+          { to: "/admin/website", label: "Website", active: isActive("/admin/website") },
           { to: "/admin/coursework", label: "Course work", active: isActive("/admin/coursework") },
           { to: "/admin/finance", label: "Finance", active: isActive("/admin/finance") },
         ];

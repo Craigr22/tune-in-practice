@@ -1,8 +1,12 @@
-// Turning a paid website booking into a student.
+// Settling a paid website booking.
+//
+// Joining a class makes the student, their place, the payment and their
+// login. A trial class makes no student: the seat is kept and the person is
+// filed as an enquiry on a trial, for whoever follows up.
 //
 // Shared by the confirmation the website sends straight after payment and by
-// Razorpay's own webhook, so that a student whose browser closes mid-payment
-// still ends up enrolled. Whichever arrives first does the work; the other
+// Razorpay's own webhook, so that someone whose browser closes mid-payment
+// still ends up booked. Whichever arrives first does the work; the other
 // finds it done.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -13,7 +17,7 @@ const CYCLE_MONTHS: Record<string, number> = { monthly: 1, quarterly: 3, semeste
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
 export const json = (body: unknown, status = 200) =>
@@ -30,6 +34,26 @@ export function razorpayKeys() {
   const secret = Deno.env.get("RAZORPAY_KEY_SECRET");
   if (!keyId || !secret) throw new Error("Online payment isn't set up yet");
   return { keyId, secret, auth: "Basic " + btoa(`${keyId}:${secret}`) };
+}
+
+/** Whether payments can be taken, and whether Razorpay can tell us about them itself. */
+export function paymentsSetUp() {
+  return {
+    ready: !!Deno.env.get("RAZORPAY_KEY_ID") && !!Deno.env.get("RAZORPAY_KEY_SECRET"),
+    webhook: !!Deno.env.get("RAZORPAY_WEBHOOK_SECRET"),
+  };
+}
+
+/** "Sun, 21 Dec, 10:00 am", in India time. */
+export function indiaWhen(iso: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
 }
 
 /** Hex HMAC-SHA256, as Razorpay signs with. */
@@ -86,13 +110,15 @@ async function paymentMethod(paymentId: string): Promise<"upi" | "card" | "bank"
 
 export interface Finalised {
   status: "paid" | "processing" | "error";
+  kind?: "join" | "trial";
   username?: string | null;
   password?: string | null;
   batchId?: string;
 }
 
 /**
- * Make the student, their enrolment, the payment and their login.
+ * Settle a paid booking: for joining, make the student, their enrolment, the
+ * payment and their login; for a trial, keep the seat and file the enquiry.
  *
  * Safe to call twice for the same booking: only the call that moves the
  * booking from pending to processing does anything.
@@ -107,11 +133,28 @@ export async function finalise(db: SupabaseClient, bookingId: string, paymentId:
     .maybeSingle();
 
   if (!claimed) {
-    const { data: b } = await db.from("website_bookings").select("status, username, batch_id").eq("id", bookingId).maybeSingle();
-    return { status: (b?.status as Finalised["status"]) ?? "error", username: b?.username, batchId: b?.batch_id };
+    const { data: b } = await db.from("website_bookings").select("status, kind, username, batch_id").eq("id", bookingId).maybeSingle();
+    return {
+      status: (b?.status as Finalised["status"]) ?? "error",
+      kind: b?.kind,
+      username: b?.username,
+      batchId: b?.batch_id,
+    };
   }
 
   const b = claimed as any;
+  if (b.kind === "trial") {
+    try {
+      return await finaliseTrial(db, b);
+    } catch (e) {
+      await db.from("website_bookings").update({
+        status: "error",
+        notes: `Paid for a trial, but recording it failed: ${e instanceof Error ? e.message : String(e)}`,
+      }).eq("id", bookingId);
+      return { status: "error", kind: "trial" };
+    }
+  }
+
   try {
     const { data: batch } = await db.from("batches").select("id, instrument_id").eq("id", b.batch_id).single();
     const { data: fee } = await db.from("website_fees").select("amount, fee_cycle").eq("instrument_id", batch!.instrument_id).maybeSingle();
@@ -200,7 +243,7 @@ export async function finalise(db: SupabaseClient, bookingId: string, paymentId:
       initial_password: password,
     }).eq("id", bookingId);
 
-    return { status: "paid", username, password, batchId: b.batch_id };
+    return { status: "paid", kind: "join", username, password, batchId: b.batch_id };
   } catch (e) {
     // The money has been taken, so this must not vanish: it stays on the
     // booking for an admin to finish by hand.
@@ -208,6 +251,86 @@ export async function finalise(db: SupabaseClient, bookingId: string, paymentId:
       status: "error",
       notes: `Paid, but setting up the student failed: ${e instanceof Error ? e.message : String(e)}`,
     }).eq("id", bookingId);
-    return { status: "error" };
+    return { status: "error", kind: "join" };
   }
+}
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * A paid trial class. The seat is theirs as soon as the booking is marked
+ * paid; filing them as an enquiry comes second, and if that fails the
+ * booking says so rather than losing the payment.
+ */
+async function finaliseTrial(db: SupabaseClient, b: any): Promise<Finalised> {
+  const { data: trial } = await db
+    .from("trial_classes")
+    .select("starts_at, instruments(name)")
+    .eq("id", b.trial_class_id)
+    .maybeSingle();
+  const instrument = capitalise(String((trial as any)?.instruments?.name ?? ""));
+  const when = trial?.starts_at ? indiaWhen(trial.starts_at) : "a trial class";
+  const note =
+    `Booked a ${instrument ? `${instrument.toLowerCase()} ` : ""}trial class on the website for ${when}, ` +
+    `paid ₹${Number(b.amount)}.`;
+
+  let enquiryId: string | null = null;
+  let problem: string | null = null;
+  try {
+    enquiryId = await fileTrialEnquiry(db, b, instrument, note);
+  } catch (e) {
+    problem = `Trial booked and paid, but adding them to enquiries failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+
+  const { error } = await db.from("website_bookings").update({
+    status: "paid",
+    paid_at: new Date().toISOString(),
+    enquiry_id: enquiryId,
+    ...(problem ? { notes: problem } : {}),
+  }).eq("id", b.id);
+  if (error) throw error;
+
+  return { status: "paid", kind: "trial" };
+}
+
+/**
+ * Find the person among the enquiries by phone number, or add them, and mark
+ * them as on a trial. Someone who has already joined stays "joined".
+ */
+async function fileTrialEnquiry(db: SupabaseClient, b: any, instrument: string, note: string): Promise<string | null> {
+  const key = String(b.phone ?? "").replace(/\D/g, "").slice(-10);
+  if (key.length !== 10) return null;
+  const age = typeof b.student_age === "number" ? b.student_age : null;
+  const kid = age !== null && age < 18;
+
+  const find = async () =>
+    (await db.from("enquiries").select("id, status, course").eq("phone_key", key).maybeSingle()).data;
+
+  let enquiry = await find();
+  if (enquiry) {
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (enquiry.status !== "joined") patch.status = "trial";
+    if (!enquiry.course && instrument) patch.course = instrument;
+    const { error } = await db.from("enquiries").update(patch).eq("id", enquiry.id);
+    if (error) throw error;
+  } else {
+    const { data, error } = await db.from("enquiries").insert({
+      name: b.student_name,
+      phone: b.phone,
+      course: instrument || null,
+      category: kid ? "Kid" : null,
+      kid_age: kid ? age : null,
+      source: "Website",
+      status: "trial",
+      notes: b.parent_name && b.parent_name !== b.student_name ? `Parent: ${b.parent_name}` : null,
+    }).select("id, status, course").single();
+    // The same number was filed a moment ago (one enquiry per number): use that one.
+    if (error && error.code !== "23505") throw error;
+    enquiry = data ?? (await find());
+  }
+  if (!enquiry) return null;
+
+  const { error: noteError } = await db.from("enquiry_activity").insert({ enquiry_id: enquiry.id, kind: "note", body: note });
+  if (noteError) throw noteError;
+  return enquiry.id;
 }
