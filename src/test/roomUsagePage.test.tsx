@@ -55,7 +55,7 @@ describe("room efficiency usage page", () => {
     ];
     st.batches = [batch("1"), batch("2", { is_active: false, enrolled: 5, teachers: { name: "Gone" } })];
     render(<RoomUsagePage />);
-    expect(screen.getByText("Room efficiency usage")).toBeTruthy();
+    expect(screen.getByText("Room usage")).toBeTruthy();
     expect(screen.getByText("Room 205")).toBeTruthy();
     expect(screen.getByText("Room 404")).toBeTruthy();
     expect(screen.queryByText("Old room")).toBeNull();
