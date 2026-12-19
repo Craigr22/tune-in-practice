@@ -24,6 +24,8 @@ const AdminStudents = lazy(() => import("@/routes/admin/Students"));
 const AdminTeachers = lazy(() => import("@/routes/admin/Teachers"));
 const AdminUsers = lazy(() => import("@/routes/admin/Users"));
 const ScheduleLayout = lazy(() => import("@/routes/admin/ScheduleLayout"));
+const AdminClasses = lazy(() => import("@/routes/admin/Classes"));
+const WebsiteLayout = lazy(() => import("@/routes/admin/WebsiteLayout"));
 const AdminSchedule = lazy(() => import("@/routes/admin/Schedule"));
 const AdminCoursework = lazy(() => import("@/routes/admin/Coursework"));
 const AdminRoomUsage = lazy(() => import("@/routes/admin/RoomUsage"));
@@ -131,7 +133,8 @@ const App = () => (
                 <Route path="/admin" element={<Navigate to="/admin/schedule" replace />} />
                 <Route path="/admin/schedule" element={<RequireRole role="admin"><ScheduleLayout /></RequireRole>}>
                   <Route index element={<AdminSchedule view="calendar" />} />
-                  <Route path="classes" element={<AdminSchedule view="classes" />} />
+                  <Route path="classes" element={<AdminClasses />} />
+                  <Route path="records" element={<AdminSchedule view="classes" />} />
                   <Route path="rooms" element={<AdminRoomUsage />} />
                 </Route>
                 <Route path="/admin/people" element={<RequireRole role="admin"><AdminPeople /></RequireRole>}>
@@ -148,7 +151,13 @@ const App = () => (
                   <Route index element={<AdminWhatsApp part="messages" />} />
                   <Route path="broadcasts" element={<AdminWhatsApp part="broadcasts" />} />
                 </Route>
-                <Route path="/admin/website" element={<RequireRole role="admin"><AdminWebsite /></RequireRole>} />
+                <Route path="/admin/website" element={<RequireRole role="admin"><WebsiteLayout /></RequireRole>}>
+                  <Route index element={<AdminWebsite part="bookings" />} />
+                  <Route path="trials" element={<AdminWebsite part="trials" />} />
+                  <Route path="classes" element={<AdminWebsite part="classes" />} />
+                  <Route path="fees" element={<AdminWebsite part="fees" />} />
+                </Route>
+                <Route path="/admin/classes" element={<Navigate to="/admin/schedule/classes" replace />} />
                 <Route path="/admin/coursework" element={<RequireRole role="admin"><AdminCoursework /></RequireRole>} />
                 {/* Earlier addresses, kept so bookmarks and old links still land */}
                 <Route path="/admin/rooms" element={<Navigate to="/admin/schedule/rooms" replace />} />

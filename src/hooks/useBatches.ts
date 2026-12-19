@@ -20,9 +20,9 @@ export function useBatchList() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("batches")
-        .select(
-          "id, code, day_of_week, start_time, duration_min, max_students, is_active, semester_start, semester_end, teacher_id, instrument_id, location_id, teachers(name), instruments(name), locations(name), enrollments(count)",
-        )
+        // Every column, so a class's level, group and whether it's taking
+        // students come with it once they exist, without failing before.
+        .select("*, teachers(name), instruments(name), locations(name), enrollments(count)")
         // Count the students actually in the class. Without this a paused or
         // dropped enrolment still counted, so a class looked fuller than it is
         // and could read as full with seats free.
@@ -39,7 +39,7 @@ export function useBatchList() {
 }
 
 export type BatchInput = {
-  teacher_id: string;
+  teacher_id: string | null;
   instrument_id: string;
   location_id: string;
   day_of_week: number;
@@ -48,24 +48,60 @@ export type BatchInput = {
   max_students: number;
   semester_start: string;
   semester_end: string | null;
+  level?: string | null;
+  audience?: string | null;
+  open_for_booking?: boolean;
 };
+
+/** Columns added with the Classes page; a save before that database update leaves them out. */
+const LATER_COLUMNS = ["level", "audience", "open_for_booking"] as const;
+
+const lacksColumn = (e: { message?: string } | null) =>
+  !!e && /column|schema cache/i.test(e.message ?? "") && LATER_COLUMNS.some((c) => (e.message ?? "").includes(`'${c}'`) || (e.message ?? "").includes(`"${c}"`) || (e.message ?? "").includes(`.${c}`));
+
+/** Whether a save says anything with the later columns that would be lost without them. */
+const usesLaterColumns = (v: Partial<BatchInput>) =>
+  !!v.level || !!v.audience || v.open_for_booking === false;
 
 export function useSaveBatch() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...values }: BatchInput & { id?: string }) => {
-      if (id) {
-        const { error } = await supabase.from("batches").update(values as any).eq("id", id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("batches").insert(values as any);
-        if (error) throw error;
+      const write = (v: Partial<BatchInput>) =>
+        id ? supabase.from("batches").update(v as any).eq("id", id) : supabase.from("batches").insert(v as any);
+      let { error } = await write(values);
+      if (lacksColumn(error)) {
+        if (usesLaterColumns(values)) {
+          throw new Error("Level, group and taking new students need this update's database changes. Ask Lovable to apply the latest migration.");
+        }
+        const rest: Partial<BatchInput> = { ...values };
+        for (const c of LATER_COLUMNS) delete rest[c];
+        ({ error } = await write(rest));
       }
+      if (error) throw error;
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["batch-list"] });
+      qc.invalidateQueries({ queryKey: ["website"] });
       qc.invalidateQueries({ queryKey: ["batches"] });
       qc.invalidateQueries({ queryKey: ["admin-sessions"] });
+    },
+  });
+}
+
+/** Open or close a class to new students; everyone already in it stays. */
+export function useSetBatchOpen() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, open }: { id: string; open: boolean }) => {
+      const { error } = await supabase.from("batches").update({ open_for_booking: open } as any).eq("id", id);
+      if (lacksColumn(error)) throw new Error("Closing a class needs this update's database changes. Ask Lovable to apply the latest migration.");
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["batch-list"] });
+      qc.invalidateQueries({ queryKey: ["website"] });
+      qc.invalidateQueries({ queryKey: ["batches"] });
     },
   });
 }
@@ -81,6 +117,7 @@ export function useSetBatchActive() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["batch-list"] });
+      qc.invalidateQueries({ queryKey: ["website"] });
       qc.invalidateQueries({ queryKey: ["batches"] });
       qc.invalidateQueries({ queryKey: ["admin-sessions"] });
     },

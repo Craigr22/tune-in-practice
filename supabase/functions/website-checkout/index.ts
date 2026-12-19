@@ -84,6 +84,7 @@ Deno.serve(async (req) => {
       student_age: studentAge,
       amount,
     }).select("id").single();
+    if (bErr?.code === "P0001") return json({ error: bErr.message }, 409);
     if (bErr) throw bErr;
 
     const res = await fetch("https://api.razorpay.com/v1/orders", {

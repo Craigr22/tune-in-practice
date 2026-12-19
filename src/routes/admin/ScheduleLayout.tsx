@@ -4,6 +4,7 @@ import SectionLayout from "@/components/layout/SectionTabs";
 const TABS = [
   { to: "/admin/schedule", label: "Calendar", end: true },
   { to: "/admin/schedule/classes", label: "Classes" },
+  { to: "/admin/schedule/records", label: "Class records" },
   { to: "/admin/schedule/rooms", label: "Rooms" },
 ];
 

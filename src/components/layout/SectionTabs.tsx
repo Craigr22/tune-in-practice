@@ -10,14 +10,14 @@ export type SectionTab = { to: string; label: string; end?: boolean };
  */
 export function SectionTabs({ label, tabs }: { label: string; tabs: SectionTab[] }) {
   return (
-    <nav aria-label={label} className="border-b px-4 sm:px-6 py-2.5 flex gap-1.5 overflow-x-auto">
+    <nav aria-label={label} className="min-w-0 border-b px-3 sm:px-6 py-2.5 flex flex-wrap gap-1.5">
       {tabs.map((t) => (
         <NavLink
           key={t.to}
           to={t.to}
           end={t.end}
           className={({ isActive }) =>
-            `px-3 py-1.5 text-sm rounded-md whitespace-nowrap ${
+            `px-3 py-2 text-sm rounded-md whitespace-nowrap ${
               isActive ? "bg-primary text-primary-foreground" : "hover:bg-muted"
             }`
           }
