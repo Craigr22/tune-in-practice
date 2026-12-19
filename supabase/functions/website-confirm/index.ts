@@ -1,6 +1,7 @@
 // The website calls this straight after Razorpay says a payment went through.
 // It checks Razorpay's signature — proof the payment is real and for this
-// order — then makes the student and hands back their login, once.
+// order — then settles the booking. Joining a class hands back the new
+// student's login, once; a trial class needs no login.
 
 import { corsHeaders, finalise, hmacHex, json, razorpayKeys, safeEqual, serviceClient } from "../_shared/booking.ts";
 
@@ -32,8 +33,14 @@ Deno.serve(async (req) => {
     }
 
     if (result.status !== "paid") {
-      return json({ status: result.status, message: "Your payment went through. We're finishing your place and will message you shortly." });
+      return json({
+        status: result.status,
+        kind: result.kind,
+        message: "Your payment went through. We're finishing your booking and will message you shortly.",
+      });
     }
+
+    if (result.kind === "trial") return json({ status: "paid", kind: "trial" });
 
     // The password is handed over here, and then forgotten.
     let password = result.password ?? null;
@@ -46,7 +53,7 @@ Deno.serve(async (req) => {
     const { data: cls } = await db.rpc("website_timetable");
     const place = (cls ?? []).find((c: any) => c.batch_id === result.batchId) ?? null;
 
-    return json({ status: "paid", username: result.username, password, class: place });
+    return json({ status: "paid", kind: "join", username: result.username, password, class: place });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 500);
   }

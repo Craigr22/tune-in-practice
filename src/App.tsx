@@ -31,7 +31,7 @@ const FinanceExpenses = lazy(() => import("@/routes/admin/Finance/Expenses"));
 const FinancePnL = lazy(() => import("@/routes/admin/Finance/PnL"));
 const FinanceBatches = lazy(() => import("@/routes/admin/Finance/Batches"));
 const FinanceRenewals = lazy(() => import("@/routes/admin/Finance/Renewals"));
-const FinanceWebsite = lazy(() => import("@/routes/admin/Finance/Website"));
+const AdminWebsite = lazy(() => import("@/routes/admin/Website"));
 const AdminDatabase = lazy(() => import("@/routes/admin/Database"));
 const AdminWhatsApp = lazy(() => import("@/routes/admin/WhatsApp"));
 const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
@@ -134,10 +134,11 @@ const App = () => (
                 <Route path="/admin/users" element={<Navigate to="/admin/people/access" replace />} />
                 <Route path="/admin/database" element={<RequireRole role="admin"><AdminDatabase /></RequireRole>} />
                 <Route path="/admin/whatsapp" element={<RequireRole role="admin"><AdminWhatsApp /></RequireRole>} />
+                <Route path="/admin/website" element={<RequireRole role="admin"><AdminWebsite /></RequireRole>} />
                 <Route path="/admin/finance" element={<RequireRole role="admin"><FinanceLayout /></RequireRole>}>
                   <Route index element={<FinanceOverview />} />
                   <Route path="renewals" element={<FinanceRenewals />} />
-                  <Route path="website" element={<FinanceWebsite />} />
+                  <Route path="website" element={<Navigate to="/admin/website" replace />} />
                   <Route path="batches" element={<FinanceBatches />} />
                   <Route path="payments" element={<FinancePayments />} />
                   <Route path="payouts" element={<FinancePayouts />} />
