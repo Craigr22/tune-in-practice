@@ -180,9 +180,11 @@ export type Database = {
           id: string
           instrument_id: string
           is_active: boolean
+          level: string | null
           location_id: string
           max_students: number
           on_website: boolean
+          open_for_booking: boolean
           photo_path: string | null
           photo_taken_on: string | null
           semester_end: string | null
@@ -199,9 +201,11 @@ export type Database = {
           id?: string
           instrument_id: string
           is_active?: boolean
+          level?: string | null
           location_id: string
           max_students?: number
           on_website?: boolean
+          open_for_booking?: boolean
           photo_path?: string | null
           photo_taken_on?: string | null
           semester_end?: string | null
@@ -217,9 +221,11 @@ export type Database = {
           id?: string
           instrument_id?: string
           is_active?: boolean
+          level?: string | null
           location_id?: string
           max_students?: number
           on_website?: boolean
+          open_for_booking?: boolean
           photo_path?: string | null
           photo_taken_on?: string | null
           semester_end?: string | null
@@ -1217,6 +1223,73 @@ export type Database = {
         }
         Relationships: []
       }
+      trial_bookings: {
+        Row: {
+          booked_by: string | null
+          cancelled_at: string | null
+          category: string | null
+          created_at: string
+          enquiry_id: string | null
+          id: string
+          kid_age: number | null
+          name: string
+          notes: string | null
+          phone: string
+          phone_key: string | null
+          source: string
+          status: string
+          trial_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          booked_by?: string | null
+          cancelled_at?: string | null
+          category?: string | null
+          created_at?: string
+          enquiry_id?: string | null
+          id?: string
+          kid_age?: number | null
+          name: string
+          notes?: string | null
+          phone: string
+          phone_key?: never
+          source: string
+          status?: string
+          trial_id: string
+        }
+        Update: {
+          booked_by?: string | null
+          cancelled_at?: string | null
+          category?: string | null
+          created_at?: string
+          enquiry_id?: string | null
+          id?: string
+          kid_age?: number | null
+          name?: string
+          notes?: string | null
+          phone?: string
+          phone_key?: never
+          source?: string
+          status?: string
+          trial_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trial_bookings_enquiry_id_fkey"
+            columns: ["enquiry_id"]
+            isOneToOne: false
+            referencedRelation: "enquiries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trial_bookings_trial_id_fkey"
+            columns: ["trial_id"]
+            isOneToOne: false
+            referencedRelation: "trial_classes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trial_classes: {
         Row: {
           created_at: string
@@ -1224,8 +1297,11 @@ export type Database = {
           id: string
           instrument_id: string
           is_open: boolean
+          location_id: string | null
+          notes: string | null
           places: number
           starts_at: string
+          teacher_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1234,8 +1310,11 @@ export type Database = {
           id?: string
           instrument_id: string
           is_open?: boolean
+          location_id?: string | null
+          notes?: string | null
           places?: number
           starts_at: string
+          teacher_id?: string | null
         }
         Update: {
           created_at?: string
@@ -1243,8 +1322,11 @@ export type Database = {
           id?: string
           instrument_id?: string
           is_open?: boolean
+          location_id?: string | null
+          notes?: string | null
           places?: number
           starts_at?: string
+          teacher_id?: string | null
         }
         Relationships: [
           {
@@ -1252,6 +1334,20 @@ export type Database = {
             columns: ["instrument_id"]
             isOneToOne: false
             referencedRelation: "instruments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trial_classes_location_id_fkey"
+            columns: ["location_id"]
+            isOneToOne: false
+            referencedRelation: "locations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "trial_classes_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "teachers"
             referencedColumns: ["id"]
           },
         ]
@@ -1835,6 +1931,18 @@ export type Database = {
       }
     }
     Functions: {
+      book_trial: {
+        Args: {
+          _category?: string
+          _kid_age?: number
+          _name: string
+          _notes?: string
+          _phone: string
+          _source: string
+          _trial_id: string
+        }
+        Returns: string
+      }
       class_photo_batch: { Args: { _name: string }; Returns: string }
       class_session_counts: {
         Args: { _student_id?: string }

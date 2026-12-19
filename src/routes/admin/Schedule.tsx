@@ -4,7 +4,7 @@ import { Calendar, dateFnsLocalizer, Views, type Event } from "react-big-calenda
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { format, parse, startOfWeek, getDay } from "date-fns";
 import { enUS } from "date-fns/locale";
-import withDragAndDrop from "react-big-calendar/lib/addons/dragAndDrop";
+import withDragAndDropModule from "react-big-calendar/lib/addons/dragAndDrop";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "react-big-calendar/lib/addons/dragAndDrop/styles.css";
 import "@/styles/calendar.css";
@@ -29,6 +29,10 @@ const locales = { "en-US": enUS };
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales });
 
 // Sessions can be dragged to another day/time and resized to change length.
+// The add-on is a CommonJS module: depending on the bundler its default
+// export arrives as the function itself or wrapped in { default }.
+const withDragAndDrop: typeof withDragAndDropModule =
+  (withDragAndDropModule as any).default ?? withDragAndDropModule;
 const DnDCalendar = withDragAndDrop(Calendar as any);
 
 // Nicer, less cluttered labels than the rbc defaults.

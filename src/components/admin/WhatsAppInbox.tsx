@@ -52,8 +52,8 @@ export function WhatsAppInbox() {
       <p className="text-sm text-muted-foreground">Nothing has come in from WhatsApp yet, so replies people send won't show here. Messages sent from the portal appear below.</p>
     )}
     {inbox.isError && <p className="text-destructive">{(inbox.error as Error).message}</p>}
-    <div className="grid md:grid-cols-[18rem_1fr] border rounded-lg min-h-[32rem]">
-      <aside className="border-b md:border-b-0 md:border-r p-3 space-y-3">
+    <div className="grid grid-cols-1 md:grid-cols-[18rem_1fr] border rounded-lg min-h-[32rem]">
+      <aside className="border-b md:border-b-0 md:border-r p-3 space-y-3 min-w-0">
         <Button variant={waiting ? "default" : "outline"} size="sm" aria-pressed={waiting} onClick={()=>setParams(waiting ? {} : {waiting:"1"})}>Awaiting reply</Button>
         <Input aria-label="Search conversations" placeholder="Search name or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="max-h-96 overflow-y-auto space-y-1">
