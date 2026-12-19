@@ -9,15 +9,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Lovable keeps bun.lockb, so it's the only lockfile; frozen means a
+      # package.json change without its lockfile fails here, not later.
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      # Leaves out the live schema check (src/test/schemaContract.test.ts);
+      # see AGENTS.md for when to run it by hand.
+      - run: bun run test
+      - run: bun run build
 
   # The database's own guarantees: who can read what, and whether the atomic
   # workflows hold. Runs against a throwaway Postgres, never a real project.
@@ -27,7 +30,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pinned so a CLI release can't break CI on its own.
+          version: 3.7.0
       - run: supabase db start
       - run: supabase test db
 
@@ -37,13 +41,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Lovable keeps bun.lockb, so it's the only lockfile; frozen means a
+      # package.json change without its lockfile fails here, not later.
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright install --with-deps chromium
+      - run: bunx playwright test
         env:
           E2E_STUDENT_LOGIN: ${{ secrets.E2E_STUDENT_LOGIN }}
           E2E_STUDENT_PASSWORD: ${{ secrets.E2E_STUDENT_PASSWORD }}

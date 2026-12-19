@@ -24,9 +24,9 @@ INSERT INTO public.user_roles (user_id, role) VALUES
   ('22222222-2222-2222-2222-222222222222', 'student'),
   ('33333333-3333-3333-3333-333333333333', 'teacher');
 
-INSERT INTO public.instruments (id, name) VALUES
-  ('aaaaaaaa-0000-0000-0000-000000000001', 'ukulele')
-  ON CONFLICT DO NOTHING;
+-- The migrations seed ukulele with a random id, so look it up rather than
+-- inserting a fixed one (the insert would be skipped on the name clash).
+INSERT INTO public.instruments (name) VALUES ('ukulele') ON CONFLICT (name) DO NOTHING;
 INSERT INTO public.locations (id, name) VALUES
   ('aaaaaaaa-0000-0000-0000-000000000002', 'Room 1')
   ON CONFLICT DO NOTHING;
@@ -36,9 +36,9 @@ INSERT INTO public.teachers (id, user_id, name) VALUES
 
 INSERT INTO public.batches (id, instrument_id, location_id, teacher_id, day_of_week, start_time, duration_min, semester_start)
 VALUES
-  ('cccccccc-0000-0000-0000-00000000000a', 'aaaaaaaa-0000-0000-0000-000000000001',
+  ('cccccccc-0000-0000-0000-00000000000a', (SELECT id FROM public.instruments WHERE name = 'ukulele'),
    'aaaaaaaa-0000-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000001', 0, '15:00', 60, '2026-01-04'),
-  ('cccccccc-0000-0000-0000-00000000000b', 'aaaaaaaa-0000-0000-0000-000000000001',
+  ('cccccccc-0000-0000-0000-00000000000b', (SELECT id FROM public.instruments WHERE name = 'ukulele'),
    'aaaaaaaa-0000-0000-0000-000000000002', NULL, 1, '17:00', 60, '2026-01-05');
 
 INSERT INTO public.students (id, user_id, name) VALUES
@@ -87,9 +87,10 @@ SELECT is(
   'a student cannot read another student record'
 );
 
-SELECT throws_ok(
-  $$ UPDATE public.batches SET day_of_week = 3 WHERE id = 'cccccccc-0000-0000-0000-00000000000a' $$,
-  NULL,
+-- Row security doesn't raise here: with no student UPDATE policy the row is
+-- simply invisible to the update, so nothing changes.
+SELECT is_empty(
+  $$ UPDATE public.batches SET day_of_week = 3 WHERE id = 'cccccccc-0000-0000-0000-00000000000a' RETURNING id $$,
   'a student cannot change their class'
 );
 

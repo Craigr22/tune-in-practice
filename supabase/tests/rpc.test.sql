@@ -19,11 +19,13 @@ INSERT INTO public.user_roles (user_id, role) VALUES
   ('33333333-3333-3333-3333-333333333333', 'teacher'),
   ('55555555-5555-5555-5555-555555555555', 'admin');
 
-INSERT INTO public.instruments (id, name) VALUES ('aaaaaaaa-0000-0000-0000-000000000001','ukulele') ON CONFLICT DO NOTHING;
+-- The migrations seed ukulele with a random id, so look it up rather than
+-- inserting a fixed one (the insert would be skipped on the name clash).
+INSERT INTO public.instruments (name) VALUES ('ukulele') ON CONFLICT (name) DO NOTHING;
 INSERT INTO public.locations   (id, name) VALUES ('aaaaaaaa-0000-0000-0000-000000000002','Room 1')  ON CONFLICT DO NOTHING;
 INSERT INTO public.teachers (id, user_id, name) VALUES ('bbbbbbbb-0000-0000-0000-000000000001','33333333-3333-3333-3333-333333333333','T');
 INSERT INTO public.batches (id, instrument_id, location_id, teacher_id, day_of_week, start_time, duration_min, semester_start)
-VALUES ('cccccccc-0000-0000-0000-00000000000a','aaaaaaaa-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-000000000002',
+VALUES ('cccccccc-0000-0000-0000-00000000000a',(SELECT id FROM public.instruments WHERE name = 'ukulele'),'aaaaaaaa-0000-0000-0000-000000000002',
         'bbbbbbbb-0000-0000-0000-000000000001',0,'15:00',60,'2026-01-04');
 INSERT INTO public.students (id, user_id, name) VALUES ('dddddddd-0000-0000-0000-00000000000a','11111111-1111-1111-1111-111111111111','S');
 INSERT INTO public.enrollments (student_id, batch_id, status) VALUES ('dddddddd-0000-0000-0000-00000000000a','cccccccc-0000-0000-0000-00000000000a','active');

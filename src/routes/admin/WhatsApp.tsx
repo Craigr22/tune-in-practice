@@ -80,7 +80,8 @@ export default function WhatsApp() {
 
   const toggle = (p: Person) => setPicked((s) => {
     const next = new Set(s);
-    next.has(p.key) ? next.delete(p.key) : next.add(p.key);
+    if (next.has(p.key)) next.delete(p.key);
+    else next.add(p.key);
     return next;
   });
   // "Select all" leaves out people who said they're not interested, unless
