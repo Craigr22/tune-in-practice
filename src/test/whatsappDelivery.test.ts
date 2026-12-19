@@ -54,6 +54,17 @@ describe("healthLines", () => {
     ] } }).join()).not.toMatch(/SIP/);
   });
 
+  it("shows why sending is limited, the account's ID, and nothing about calls", () => {
+    const t = texts({ health_status: { can_send_message: "LIMITED", entities: [
+      { entity_type: "WABA", id: "123", can_send_message: "AVAILABLE" },
+      { entity_type: "BUSINESS", can_send_message: "LIMITED", errors: [{ error_code: 141010, error_description: "Not verified." }] },
+      { entity_type: "PHONE_NUMBER", can_send_message: "LIMITED", errors: [{ error_code: 138024, error_description: "SIP" }] },
+    ] } });
+    expect(t).toContain("warn: Business: Not verified. (141010)");
+    expect(t).toContain("unknown: WhatsApp account ID: 123");
+    expect(t.join()).not.toMatch(/SIP/);
+  });
+
   it("never reads silence as good news", () => {
     expect(healthLines({}).every((l) => l.level === "unknown")).toBe(true);
   });
