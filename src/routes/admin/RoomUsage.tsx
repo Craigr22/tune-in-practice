@@ -203,7 +203,7 @@ export default function RoomUsagePage() {
   return (
     <div className="p-6 space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Room efficiency usage</h1>
+        <h1 className="text-2xl font-bold">Room usage</h1>
         <p className="text-sm text-muted-foreground">
           Rooms are booked {pct(overall.roomUse)} of open hours and classes run {pct(overall.classFill)} full, so BAM is
           using {pct(overall.efficiency)} of its weekly seats.

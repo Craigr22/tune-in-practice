@@ -330,12 +330,15 @@ function exportStudentsCsv(rows: any[]) {
   URL.revokeObjectURL(url);
 }
 
-export default function AdminStudents({ scope = "current" }: { scope?: "current" | "all" }) {
+export default function AdminStudents() {
   const { data: allStudents = [], isLoading } = useStudents();
-  // "Current" = students who have an app login; everyone else lives in the All students directory.
+  // Students with an app login are the ones using the portal, so they're what
+  // the list opens on; unticking shows the rest (records with no login yet).
+  // This was once two tabs, "Students" and "All students", over one list.
+  const [loginOnly, setLoginOnly] = useState(true);
   const students = useMemo(
-    () => (scope === "all" ? allStudents : allStudents.filter((s: any) => !!s.user_id)),
-    [allStudents, scope],
+    () => (loginOnly ? allStudents.filter((s: any) => !!s.user_id) : allStudents),
+    [allStudents, loginOnly],
   );
   const setActive = useSetStudentActive();
   const [search, setSearch] = useState("");
@@ -420,7 +423,7 @@ export default function AdminStudents({ scope = "current" }: { scope?: "current"
     <section className="p-6 max-w-6xl mx-auto">
       <header className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">{scope === "all" ? "All students" : "Current students"}</h1>
+          <h1 className="text-2xl font-semibold">Students</h1>
           <p className="text-sm text-muted-foreground">{counts.all} total · {counts.active} active</p>
         </div>
         <div className="flex gap-2">
@@ -446,6 +449,14 @@ export default function AdminStudents({ scope = "current" }: { scope?: "current"
             </button>
           ))}
         </div>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={loginOnly}
+            onChange={(e) => { setLoginOnly(e.target.checked); resetPage(); }}
+          />
+          Only students with a login
+        </label>
         <Select value={sort} onValueChange={(v) => { setSort(v as SortKey); resetPage(); }}>
           <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
           <SelectContent>

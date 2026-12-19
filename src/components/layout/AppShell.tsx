@@ -57,13 +57,13 @@ const TopNav = () => {
           { to: "/teacher/schedule", label: "Calendar", active: isActive("/teacher/schedule") },
         ]
       : [
+          // Six sections, one word each. A section's parts are tabs inside it
+          // (SectionTabs), so new admin pages don't add items here.
           { to: "/admin/schedule", label: "Schedule", active: isActive("/admin/schedule") },
-          { to: "/admin/rooms", label: "Room usage", active: isActive("/admin/rooms") },
           { to: "/admin/people", label: "People", active: isActive("/admin/people") },
-          { to: "/admin/database", label: "Database", active: isActive("/admin/database") },
           { to: "/admin/whatsapp", label: "WhatsApp", active: isActive("/admin/whatsapp") },
           { to: "/admin/website", label: "Website", active: isActive("/admin/website") },
-          { to: "/admin/coursework", label: "Course work", active: isActive("/admin/coursework") },
+          { to: "/admin/coursework", label: "Coursework", active: isActive("/admin/coursework") },
           { to: "/admin/finance", label: "Finance", active: isActive("/admin/finance") },
         ];
 
@@ -108,7 +108,7 @@ const TopNav = () => {
             value={viewAs ? `${viewAs.role}:${viewAs.id}` : ""}
             onChange={(e) => onViewAsChange(e.target.value)}
           >
-            <option value="">👤 My account (admin)</option>
+            <option value="">👤 View as…</option>
             <optgroup label="Teachers">
               {accounts.filter((a) => a.role === "teacher").map((a) => (
                 <option key={`t${a.id}`} value={`teacher:${a.id}`}>{a.name}</option>

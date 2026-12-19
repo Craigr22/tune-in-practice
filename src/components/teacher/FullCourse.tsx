@@ -136,7 +136,7 @@ export default function FullCourse({ instrument, currentWeek }: { instrument: In
   if (!weeks.length) {
     return (
       <div className="rounded-lg border p-6 text-sm text-muted-foreground">
-        No course has been planned for this instrument yet. An admin writes it in Course work.
+        No course has been planned for this instrument yet. An admin writes it in Coursework.
       </div>
     );
   }

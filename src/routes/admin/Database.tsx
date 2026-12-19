@@ -77,7 +77,7 @@ export default function Database() {
     <div className="p-6 max-w-6xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Database</h1>
+          <h1 className="text-2xl font-bold">Everyone</h1>
           <p className="text-sm text-muted-foreground">Every student, and everyone who has asked about lessons.</p>
         </div>
         {ready && (
@@ -97,7 +97,7 @@ export default function Database() {
       )}
 
       <div className="flex flex-wrap gap-1 border-b pb-3">
-        {tab("all", "Everyone", counts.all)}
+        {tab("all", "All", counts.all)}
         {tab("students", "Students", counts.students)}
         {tab("enquiries", "Enquiries", counts.enquiries)}
         {tab("due", "Follow up due", counts.due)}

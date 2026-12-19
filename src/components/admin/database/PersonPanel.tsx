@@ -125,8 +125,8 @@ export default function PersonPanel({ person, onClose }: { person: Person | null
 
         {s && person.kind !== "enquiry" && (
           <p className="mt-6 border-t pt-5 text-sm text-muted-foreground">
-            Classes, payments and logins for students are managed in{" "}
-            <Link to="/admin/people" className="underline">People</Link> and <Link to="/admin/schedule" className="underline">Schedule</Link>.
+            A student's classes, payments and login are managed in{" "}
+            <Link to="/admin/people/students" className="underline">People › Students</Link>.
           </p>
         )}
 

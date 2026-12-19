@@ -20,6 +20,10 @@ const MyClasses = lazy(() => import("@/routes/teacher/MyClasses"));
 const ClassDetail = lazy(() => import("@/routes/teacher/ClassDetail"));
 const Schedule = lazy(() => import("@/routes/teacher/Schedule"));
 const AdminPeople = lazy(() => import("@/routes/admin/People"));
+const AdminStudents = lazy(() => import("@/routes/admin/Students"));
+const AdminTeachers = lazy(() => import("@/routes/admin/Teachers"));
+const AdminUsers = lazy(() => import("@/routes/admin/Users"));
+const ScheduleLayout = lazy(() => import("@/routes/admin/ScheduleLayout"));
 const AdminSchedule = lazy(() => import("@/routes/admin/Schedule"));
 const AdminCoursework = lazy(() => import("@/routes/admin/Coursework"));
 const AdminRoomUsage = lazy(() => import("@/routes/admin/RoomUsage"));
@@ -33,6 +37,7 @@ const FinanceBatches = lazy(() => import("@/routes/admin/Finance/Batches"));
 const FinanceRenewals = lazy(() => import("@/routes/admin/Finance/Renewals"));
 const AdminWebsite = lazy(() => import("@/routes/admin/Website"));
 const AdminDatabase = lazy(() => import("@/routes/admin/Database"));
+const WhatsAppLayout = lazy(() => import("@/routes/admin/WhatsAppLayout"));
 const AdminWhatsApp = lazy(() => import("@/routes/admin/WhatsApp"));
 const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
@@ -122,19 +127,35 @@ const App = () => (
                 <Route path="/teacher/students" element={<Navigate to="/teacher/classes" replace />} />
 
                 
+                {/* Admin: six sections, each with its parts as tabs (SectionTabs). */}
                 <Route path="/admin" element={<Navigate to="/admin/schedule" replace />} />
-                <Route path="/admin/people" element={<RequireRole role="admin"><AdminPeople /></RequireRole>} />
-                <Route path="/admin/people/:tab" element={<RequireRole role="admin"><AdminPeople /></RequireRole>} />
-                <Route path="/admin/schedule" element={<RequireRole role="admin"><AdminSchedule /></RequireRole>} />
+                <Route path="/admin/schedule" element={<RequireRole role="admin"><ScheduleLayout /></RequireRole>}>
+                  <Route index element={<AdminSchedule view="calendar" />} />
+                  <Route path="classes" element={<AdminSchedule view="classes" />} />
+                  <Route path="rooms" element={<AdminRoomUsage />} />
+                </Route>
+                <Route path="/admin/people" element={<RequireRole role="admin"><AdminPeople /></RequireRole>}>
+                  <Route index element={<AdminDatabase />} />
+                  <Route path="students" element={<AdminStudents />} />
+                  <Route path="teachers" element={<AdminTeachers />} />
+                  <Route path="logins" element={<AdminUsers />} />
+                  {/* Earlier tab names */}
+                  <Route path="all" element={<Navigate to="/admin/people/students" replace />} />
+                  <Route path="access" element={<Navigate to="/admin/people/logins" replace />} />
+                  <Route path="*" element={<Navigate to="/admin/people" replace />} />
+                </Route>
+                <Route path="/admin/whatsapp" element={<RequireRole role="admin"><WhatsAppLayout /></RequireRole>}>
+                  <Route index element={<AdminWhatsApp part="messages" />} />
+                  <Route path="broadcasts" element={<AdminWhatsApp part="broadcasts" />} />
+                </Route>
+                <Route path="/admin/website" element={<RequireRole role="admin"><AdminWebsite /></RequireRole>} />
                 <Route path="/admin/coursework" element={<RequireRole role="admin"><AdminCoursework /></RequireRole>} />
-                <Route path="/admin/rooms" element={<RequireRole role="admin"><AdminRoomUsage /></RequireRole>} />
-                {/* Legacy routes → consolidated People page */}
+                {/* Earlier addresses, kept so bookmarks and old links still land */}
+                <Route path="/admin/rooms" element={<Navigate to="/admin/schedule/rooms" replace />} />
+                <Route path="/admin/database" element={<Navigate to="/admin/people" replace />} />
                 <Route path="/admin/students" element={<Navigate to="/admin/people/students" replace />} />
                 <Route path="/admin/teachers" element={<Navigate to="/admin/people/teachers" replace />} />
-                <Route path="/admin/users" element={<Navigate to="/admin/people/access" replace />} />
-                <Route path="/admin/database" element={<RequireRole role="admin"><AdminDatabase /></RequireRole>} />
-                <Route path="/admin/whatsapp" element={<RequireRole role="admin"><AdminWhatsApp /></RequireRole>} />
-                <Route path="/admin/website" element={<RequireRole role="admin"><AdminWebsite /></RequireRole>} />
+                <Route path="/admin/users" element={<Navigate to="/admin/people/logins" replace />} />
                 <Route path="/admin/finance" element={<RequireRole role="admin"><FinanceLayout /></RequireRole>}>
                   <Route index element={<FinanceOverview />} />
                   <Route path="renewals" element={<FinanceRenewals />} />
