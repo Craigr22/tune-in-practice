@@ -34,7 +34,8 @@ export function WhatsAppInbox() {
     try {
       const result = await reply.mutateAsync({ phone, text: draft.trim() });
       setDraft("");
-      result.warning ? toast.warning(result.warning) : toast.success("Reply accepted by Meta; delivery not yet confirmed");
+      if (result.warning) toast.warning(result.warning);
+      else toast.success("Reply accepted by Meta; delivery not yet confirmed");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not send reply"); }
   };
   return <section className="space-y-4">

@@ -102,7 +102,12 @@ const COLUMNS: Record<string, string[]> = {
 const missing = (e: { message?: string; code?: string } | null) =>
   !!e && (/does not exist|schema cache|Could not find/i.test(e.message ?? "") || e.code === "PGRST202");
 
-const configured = !!URL_ && !!KEY;
+// CI leaves this out: it checks the live project, which by design lags the
+// code until Lovable applies a migration, so it would fail every push in that
+// gap. Run it by hand after Lovable applies one (see AGENTS.md); set
+// SCHEMA_CONTRACT=1 to force it on in CI.
+const inCi = !!process.env.CI && process.env.SCHEMA_CONTRACT !== "1";
+const configured = !!URL_ && !!KEY && !inCi;
 const maybe = configured ? describe : describe.skip;
 
 let db: SupabaseClient;

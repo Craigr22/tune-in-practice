@@ -1,3 +1,9 @@
+-- This file and an earlier one in this folder create the same objects:
+-- Lovable applied the change under its own name and both copies were kept.
+-- On a fresh database (CI's `supabase db start`) both run, so everything here
+-- skips what already exists instead of failing. The live database ran only
+-- one copy and is unaffected.
+
 -- =============== ADMIN-EDITABLE COURSE PLAN ===============
 -- Moves the first-month curriculum out of code and into the database so
 -- admins can plan each week: the day's practice instructions, its focus
@@ -6,7 +12,7 @@
 -- Students' weekly plans are generated from these rows, and the day's
 -- videos are shown on Home instead of one flat list of every upload.
 
-CREATE TABLE public.course_plan_settings (
+CREATE TABLE IF NOT EXISTS public.course_plan_settings (
   instrument     TEXT PRIMARY KEY DEFAULT 'ukulele',
   title          TEXT NOT NULL DEFAULT 'Course 1',
   -- Monday of curriculum week 1. Null = plan not scheduled yet.
@@ -14,7 +20,7 @@ CREATE TABLE public.course_plan_settings (
   updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE public.course_plan_days (
+CREATE TABLE IF NOT EXISTS public.course_plan_days (
   id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   instrument          TEXT NOT NULL DEFAULT 'ukulele',
   week_number         INTEGER NOT NULL CHECK (week_number >= 1),
@@ -30,7 +36,7 @@ CREATE TABLE public.course_plan_days (
   updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (instrument, week_number, day_number)
 );
-CREATE INDEX course_plan_days_idx ON public.course_plan_days (instrument, week_number, day_number);
+CREATE INDEX IF NOT EXISTS course_plan_days_idx ON public.course_plan_days (instrument, week_number, day_number);
 
 ALTER TABLE public.course_plan_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.course_plan_days ENABLE ROW LEVEL SECURITY;
@@ -40,19 +46,31 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.course_plan_days TO authenticated
 GRANT ALL ON public.course_plan_settings TO service_role;
 GRANT ALL ON public.course_plan_days TO service_role;
 
-CREATE POLICY "auth read course_plan_settings" ON public.course_plan_settings
-  FOR SELECT TO authenticated USING (true);
-CREATE POLICY "admin write course_plan_settings" ON public.course_plan_settings
-  FOR ALL TO authenticated
-  USING (public.has_role(auth.uid(),'admin'))
-  WITH CHECK (public.has_role(auth.uid(),'admin'));
+DO $dup$ BEGIN
+  CREATE POLICY "auth read course_plan_settings" ON public.course_plan_settings
+    FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
+DO $dup$ BEGIN
+  CREATE POLICY "admin write course_plan_settings" ON public.course_plan_settings
+    FOR ALL TO authenticated
+    USING (public.has_role(auth.uid(),'admin'))
+    WITH CHECK (public.has_role(auth.uid(),'admin'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
 
-CREATE POLICY "auth read course_plan_days" ON public.course_plan_days
-  FOR SELECT TO authenticated USING (true);
-CREATE POLICY "admin write course_plan_days" ON public.course_plan_days
-  FOR ALL TO authenticated
-  USING (public.has_role(auth.uid(),'admin'))
-  WITH CHECK (public.has_role(auth.uid(),'admin'));
+DO $dup$ BEGIN
+  CREATE POLICY "auth read course_plan_days" ON public.course_plan_days
+    FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
+DO $dup$ BEGIN
+  CREATE POLICY "admin write course_plan_days" ON public.course_plan_days
+    FOR ALL TO authenticated
+    USING (public.has_role(auth.uid(),'admin'))
+    WITH CHECK (public.has_role(auth.uid(),'admin'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
 
 -- Seed with the authored Course 1 month (first class Sep 6th, so curriculum
 -- week 1 is the practice week starting Mon Sep 7th).

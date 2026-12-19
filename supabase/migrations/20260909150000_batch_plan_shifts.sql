@@ -1,3 +1,9 @@
+-- This file and an earlier one in this folder create the same objects:
+-- Lovable applied the change under its own name and both copies were kept.
+-- On a fresh database (CI's `supabase db start`) both run, so everything here
+-- skips what already exists instead of failing. The live database ran only
+-- one copy and is unaffected.
+
 -- When a class doesn't happen, the course waits for it.
 --
 -- Everything a student sees is keyed off the class's start date: which
@@ -33,34 +39,46 @@ CREATE INDEX IF NOT EXISTS batch_plan_shifts_batch_idx
 ALTER TABLE public.batch_plan_shifts ENABLE ROW LEVEL SECURITY;
 
 -- Students need to read it: it decides which week of the course they're on.
-CREATE POLICY "auth read batch_plan_shifts"
-  ON public.batch_plan_shifts FOR SELECT TO authenticated USING (true);
+DO $dup$ BEGIN
+  CREATE POLICY "auth read batch_plan_shifts"
+    ON public.batch_plan_shifts FOR SELECT TO authenticated USING (true);
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
 
-CREATE POLICY "admin writes batch_plan_shifts"
-  ON public.batch_plan_shifts FOR ALL TO authenticated
-  USING (public.has_role(auth.uid(), 'admin'::public.app_role))
-  WITH CHECK (public.has_role(auth.uid(), 'admin'::public.app_role));
+DO $dup$ BEGIN
+  CREATE POLICY "admin writes batch_plan_shifts"
+    ON public.batch_plan_shifts FOR ALL TO authenticated
+    USING (public.has_role(auth.uid(), 'admin'::public.app_role))
+    WITH CHECK (public.has_role(auth.uid(), 'admin'::public.app_role));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
 
 -- A teacher may pause and resume their own class, and nothing else.
-CREATE POLICY "teacher shifts own batch"
-  ON public.batch_plan_shifts FOR INSERT TO authenticated
-  WITH CHECK (
-    public.has_role(auth.uid(), 'teacher'::public.app_role)
-    AND EXISTS (
-      SELECT 1 FROM public.batches b
-      JOIN public.teachers t ON t.id = b.teacher_id
-      WHERE b.id = batch_plan_shifts.batch_id AND t.user_id = auth.uid()
-    )
-  );
+DO $dup$ BEGIN
+  CREATE POLICY "teacher shifts own batch"
+    ON public.batch_plan_shifts FOR INSERT TO authenticated
+    WITH CHECK (
+      public.has_role(auth.uid(), 'teacher'::public.app_role)
+      AND EXISTS (
+        SELECT 1 FROM public.batches b
+        JOIN public.teachers t ON t.id = b.teacher_id
+        WHERE b.id = batch_plan_shifts.batch_id AND t.user_id = auth.uid()
+      )
+    );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
 
-CREATE POLICY "teacher deletes own recent shift"
-  ON public.batch_plan_shifts FOR DELETE TO authenticated
-  USING (
-    public.has_role(auth.uid(), 'teacher'::public.app_role)
-    AND created_by = auth.uid()
-    AND EXISTS (
-      SELECT 1 FROM public.batches b
-      JOIN public.teachers t ON t.id = b.teacher_id
-      WHERE b.id = batch_plan_shifts.batch_id AND t.user_id = auth.uid()
-    )
-  );
+DO $dup$ BEGIN
+  CREATE POLICY "teacher deletes own recent shift"
+    ON public.batch_plan_shifts FOR DELETE TO authenticated
+    USING (
+      public.has_role(auth.uid(), 'teacher'::public.app_role)
+      AND created_by = auth.uid()
+      AND EXISTS (
+        SELECT 1 FROM public.batches b
+        JOIN public.teachers t ON t.id = b.teacher_id
+        WHERE b.id = batch_plan_shifts.batch_id AND t.user_id = auth.uid()
+      )
+    );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $dup$;
