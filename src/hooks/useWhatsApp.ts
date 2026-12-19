@@ -25,8 +25,8 @@ export interface WhatsAppMessage {
   source: "live" | "history";
   contact_phone?: string;
   contact_name?: string | null;
-  /** The picture sent with a template, when it had one. */
-  picture_url?: string | null;
+  /** The stored picture sent with a template, when it had one. */
+  picture_path?: string | null;
 }
 
 export function useWhatsAppInbox() {
@@ -78,9 +78,9 @@ export function useWhatsAppMessages(phone: string | null | undefined) {
         .order("sent_at", { ascending: false })
         .limit(100);
       const columns = "id, wamid, direction, kind, body, sent_at, source";
-      let { data, error } = await read(`${columns}, picture_url`);
+      let { data, error } = await read(`${columns}, picture_path`);
       // Until the pictures update is applied, read the messages without them.
-      if (error && /picture_url/.test(error.message ?? "")) ({ data, error } = await read(columns));
+      if (error && /picture_path/.test(error.message ?? "")) ({ data, error } = await read(columns));
       if (error) {
         if (notMigrated(error)) return [];
         throw error;

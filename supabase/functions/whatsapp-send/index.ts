@@ -13,7 +13,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
 import { replyWindowOpen } from "../_shared/whatsappReply.ts";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-import { fill, isPortalPicture, PICTURE_MAX_BYTES, PICTURE_TYPES, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../_shared/whatsappTemplates.ts";
+import { fill, isPicturePath, PICTURE_BUCKET, PICTURE_LINK_SECONDS, PICTURE_MAX_BYTES, PICTURE_TYPES, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../_shared/whatsappTemplates.ts";
 
 const MAX_RECIPIENTS = 1000;
 /** Messages in flight at once: well inside Meta's limit, and kind to the function's time. */
@@ -80,7 +80,7 @@ const BodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("connection") }),
   z.object({ action: z.literal("health") }),
   z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().min(1).max(4096) }),
-  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture: z.string().url().max(2048).nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
+  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture_path: z.string().max(200).nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
 ]);
 
 interface Recipient {
@@ -170,11 +170,19 @@ Deno.serve(async (req) => {
       if (template.status !== "APPROVED") return json({ error: `That template is ${template.status.toLowerCase()}, not approved` }, 400);
       const shape = templateShape(template);
       if (shape.unsupported) return json({ error: `This template can't be sent from the portal: ${shape.unsupported.toLowerCase()}` }, 400);
+      // The picture stays in a private bucket; Meta gets a signed link to it.
+      let picturePath: string | null = null;
       let picture: string | null = null;
       if (shape.headerImage) {
-        picture = input.picture ?? null;
-        if (!picture) return json({ error: "This template has a picture. Add it before sending" }, 400);
-        if (!isPortalPicture(picture, Deno.env.get("SUPABASE_URL"))) return json({ error: "Add the picture from the portal; a link from elsewhere may not open for Meta" }, 400);
+        picturePath = input.picture_path ?? null;
+        if (!picturePath) return json({ error: "This template has a picture. Add it before sending" }, 400);
+        if (!isPicturePath(picturePath)) return json({ error: "Add the picture from the portal" }, 400);
+        const { data: signed, error: signError } = await db.storage.from(PICTURE_BUCKET).createSignedUrl(picturePath, PICTURE_LINK_SECONDS);
+        if (signError || !signed?.signedUrl) {
+          if (/bucket not found/i.test(signError?.message ?? "")) return json({ error: "Sending pictures isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
+          return json({ error: "The picture couldn't be found. Add it again" }, 400);
+        }
+        picture = signed.signedUrl;
         const problem = await pictureProblem(picture);
         if (problem) return json({ error: problem }, 400);
       }
@@ -188,9 +196,9 @@ Deno.serve(async (req) => {
         language: template.language,
         preview: fill(body, list[0].values),
         total: list.length,
-        ...(picture ? { picture_url: picture } : {}),
+        ...(picturePath ? { picture_path: picturePath } : {}),
       }).select("id").single();
-      if (bErr && picture && /picture_url/.test(bErr.message ?? "")) {
+      if (bErr && picturePath && /picture_path/.test(bErr.message ?? "")) {
         return json({ error: "Sending pictures isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
       }
       if (bErr) throw bErr;
@@ -235,7 +243,7 @@ Deno.serve(async (req) => {
         const { error } = await db.from("whatsapp_messages").upsert(sent.slice(i, i + 500).map((r) => ({
           wamid: r.wamid, phone_number_id: phone.id, direction: "out", contact_phone: toWhatsAppNumber(r.phone),
           contact_name: r.name ?? null, kind: "template", body: fill(body, valuesByPhone.get(toWhatsAppNumber(r.phone)) ?? {}),
-          sent_at: new Date().toISOString(), source: "live", ...(picture ? { picture_url: picture } : {}),
+          sent_at: new Date().toISOString(), source: "live", ...(picturePath ? { picture_path: picturePath } : {}),
         })), { onConflict: "wamid", ignoreDuplicates: true });
         if (error) warnings.push("Some accepted messages could not be saved in Messages; do not resend them.");
       }

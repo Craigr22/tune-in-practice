@@ -7,10 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useWhatsAppInbox, useWhatsAppMessages } from "@/hooks/useWhatsApp";
-import { useWhatsAppReply } from "@/hooks/useWhatsAppSender";
+import { useSentPictureLink, useWhatsAppReply } from "@/hooks/useWhatsAppSender";
 import { useLastDeliveryReport, useMessageOutcomes } from "@/hooks/useWhatsAppDelivery";
 import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
 import { replyWindowOpen } from "../../../supabase/functions/_shared/whatsappReply";
+
+/** The picture sent with a template message, through a short-lived link. */
+function SentPicture({ path }: { path: string }) {
+  const { data: link, isLoading } = useSentPictureLink(path);
+  if (isLoading) return <div className="mb-2 h-32 w-48 max-w-full rounded bg-background/20" aria-label="Loading picture" />;
+  if (!link) return <p className="mb-2 text-xs opacity-80">[Picture no longer available]</p>;
+  return <img src={link} alt="Picture sent with this message" className="mb-2 max-h-48 w-auto rounded" />;
+}
 
 export function WhatsAppInbox() {
   const inbox = useWhatsAppInbox();
@@ -71,7 +79,7 @@ export function WhatsAppInbox() {
           <div className="flex-1 max-h-[32rem] overflow-y-auto py-4 space-y-3">
             {[...(messages.data ?? [])].reverse().map((m) => <div key={m.id} className={`max-w-[85%] rounded-lg p-3 ${m.direction === "out" ? "ml-auto bg-primary text-primary-foreground" : "bg-muted"}`}>
               <p className="text-xs font-medium mb-1">{m.direction === "out" ? "BAM" : "Incoming"}</p>
-              {m.picture_url && <img src={m.picture_url} alt="Picture sent with this message" className="mb-2 max-h-48 w-auto rounded" />}
+              {m.picture_path && <SentPicture path={m.picture_path} />}
               <p className="whitespace-pre-wrap break-words text-sm">{m.body || `[${m.kind}]`}</p>
               <p className="text-xs mt-2 opacity-70">
                 {new Date(m.sent_at).toLocaleString()}

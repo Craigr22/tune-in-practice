@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blanks, fill, isPortalPicture, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
+import { blanks, fill, isPicturePath, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
 import { limitRecipients, recipientsFor, valueFor } from "@/lib/broadcast";
 import { replyWindowOpen } from "../../supabase/functions/_shared/whatsappReply";
 import type { Person } from "@/lib/people";
@@ -65,7 +65,7 @@ describe("templates", () => {
       { type: "BODY", text: "Happy new year, {{1}}!" },
     ] });
     expect(templateShape(pictured)).toEqual({ headerVars: [], bodyVars: ["1"], headerImage: true, unsupported: null });
-    const link = "https://abc.supabase.co/storage/v1/object/public/whatsapp_media/broadcasts/x.jpg";
+    const link = "https://abc.supabase.co/storage/v1/object/sign/whatsapp_media/broadcasts/x.jpg?token=t";
     expect(templatePayload(pictured, { "1": "Asha" }, link).components).toEqual([
       { type: "header", parameters: [{ type: "image", image: { link } }] },
       { type: "body", parameters: [{ type: "text", text: "Asha" }] },
@@ -78,18 +78,17 @@ describe("templates", () => {
     expect(() => templatePayload(pictured, {}, "")).toThrow(/needs a picture/);
   });
 
-  it("sends only pictures the portal stored in its own public bucket", () => {
-    const project = "https://abc.supabase.co";
-    expect(isPortalPicture(`${project}/storage/v1/object/public/whatsapp_media/broadcasts/x.jpg`, project)).toBe(true);
+  it("signs only pictures the portal stored, by the names it gives them", () => {
+    expect(isPicturePath("broadcasts/85ffe071-c1c2-49cc-bbd1-fe4f3ed69404.png")).toBe(true);
+    expect(isPicturePath("broadcasts/85ffe071-c1c2-49cc-bbd1-fe4f3ed69404.jpg")).toBe(true);
+    expect(isPicturePath("broadcasts/85ffe071-c1c2-49cc-bbd1-fe4f3ed69404.gif")).toBe(false);
+    expect(isPicturePath("broadcasts/../class_photos/85ffe071-c1c2-49cc-bbd1-fe4f3ed69404.jpg")).toBe(false);
+    expect(isPicturePath("85ffe071-c1c2-49cc-bbd1-fe4f3ed69404/photo.jpg")).toBe(false);
+    expect(isPicturePath("broadcasts/85ffe071-c1c2-49cc-bbd1-fe4f3ed69404.jpg\n")).toBe(false);
     // Meta's sample picture for the template refuses Meta's own download.
-    expect(isPortalPicture("https://scontent.whatsapp.net/v/t61/sample.jpg", project)).toBe(false);
-    expect(isPortalPicture("https://other.supabase.co/storage/v1/object/public/whatsapp_media/x.jpg", project)).toBe(false);
-    expect(isPortalPicture(`${project}/storage/v1/object/public/class_photos/x.jpg`, project)).toBe(false);
-    expect(isPortalPicture(`${project}/storage/v1/object/sign/whatsapp_media/x.jpg`, project)).toBe(false);
-    expect(isPortalPicture("http://abc.supabase.co/storage/v1/object/public/whatsapp_media/x.jpg", "http://abc.supabase.co")).toBe(false);
-    expect(isPortalPicture("not a link", project)).toBe(false);
-    expect(isPortalPicture(null, project)).toBe(false);
-    expect(isPortalPicture(`${project}/storage/v1/object/public/whatsapp_media/x.jpg`, undefined)).toBe(false);
+    expect(isPicturePath("https://scontent.whatsapp.net/v/t61/sample.jpg")).toBe(false);
+    expect(isPicturePath("")).toBe(false);
+    expect(isPicturePath(null)).toBe(false);
   });
 
   it("won't send templates that need more than text or a picture", () => {

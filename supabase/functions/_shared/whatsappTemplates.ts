@@ -4,7 +4,7 @@
 // or by name, {{first_name}}. Sending one means naming the template and
 // giving a value for every blank. Text and picture headers and the body are
 // supported; a picture header needs the picture itself with every send, at a
-// public link Meta can fetch. A video or document header, or a link button
+// link Meta can fetch. A video or document header, or a link button
 // with a blank in it, isn't sent from here.
 //
 // No imports, so the portal's tests can check it without Deno.
@@ -70,25 +70,21 @@ export function templateShape(t: Template): TemplateShape {
 /** What Meta takes for a template's picture: a JPEG or PNG of at most 5 MB. */
 export const PICTURE_TYPES = ["image/jpeg", "image/png"];
 export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
-/** Where the portal keeps the pictures it sends: a public bucket, so Meta can fetch them. */
+/**
+ * Where the portal keeps the pictures it sends: a private bucket. Meta is
+ * given a signed link that opens without signing in for PICTURE_LINK_SECONDS.
+ * Meta fetches the picture when it sends the message; a week leaves a wide margin.
+ */
 export const PICTURE_BUCKET = "whatsapp_media";
+export const PICTURE_LINK_SECONDS = 7 * 24 * 60 * 60;
 
 /**
- * Whether a picture link is one the portal stored itself, in its public
- * pictures bucket on this project. Nothing else is sent: a link elsewhere
- * may refuse Meta (as the template's own sample picture does) and every
- * message would fail after Meta accepted it.
+ * Whether a name is one the portal gave a stored picture: "broadcasts/",
+ * a random id, then .jpg or .png. The send function signs only these, so a
+ * caller can't have it hand Meta a link to anything else in storage.
  */
-export function isPortalPicture(link: string | null | undefined, projectUrl: string | null | undefined): boolean {
-  try {
-    const url = new URL(String(link));
-    const project = new URL(String(projectUrl));
-    return url.protocol === "https:" && url.origin === project.origin
-      && url.pathname.startsWith(`/storage/v1/object/public/${PICTURE_BUCKET}/`)
-      && !url.pathname.includes("..");
-  } catch {
-    return false;
-  }
+export function isPicturePath(path: string | null | undefined): boolean {
+  return /^broadcasts\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/.test(String(path ?? ""));
 }
 
 /** The template's text with its blanks filled, to preview what someone receives. */

@@ -14,7 +14,7 @@ import { WhatsAppHealth } from "@/components/admin/WhatsAppHealth";
 import { useBroadcastOutcomes, useDeliveryCounts } from "@/hooks/useWhatsAppDelivery";
 import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAddWhatsAppPicture, useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
+import { useAddWhatsAppPicture, useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type AddedPicture, type SendResult } from "@/hooks/useWhatsAppSender";
 import { fill, PICTURE_TYPES, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
 import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
 
@@ -52,7 +52,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
   const vars = shape ? [...new Set([...shape.headerVars, ...shape.bodyVars])] : [];
   const [rules, setRules] = useState<Record<string, BlankRule>>({});
   // A template with a picture header needs the picture with every send.
-  const [picture, setPicture] = useState<string | null>(null);
+  const [picture, setPicture] = useState<AddedPicture | null>(null);
   const [referenceBroken, setReferenceBroken] = useState(false);
   const addPicture = useAddWhatsAppPicture();
   useEffect(() => {
@@ -150,7 +150,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     setConfirm(false);
     if (!template) return;
     try {
-      const r = await send.mutateAsync({ template, recipients, picture: shape?.headerImage ? picture : null });
+      const r = await send.mutateAsync({ template, recipients, picturePath: shape?.headerImage ? picture?.path : null });
       setResult(r);
       if (r.warning) toast.warning(r.warning);
       if (r.failed.length) toast.error(`Meta accepted ${r.sent}; ${r.failed.length} failed`);
@@ -234,11 +234,11 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
             <div className="text-sm text-muted-foreground">Picture</div>
             <p className="text-sm text-muted-foreground max-w-2xl">
               This template has a picture, sent with every message. Add it here as a JPEG or PNG of up to 5 MB.
-              It is kept at a public link so Meta can fetch it.
+              It is stored privately; Meta gets a link to it for a week, to fetch it when sending.
             </p>
             <div className="flex flex-wrap items-end gap-4">
               {picture ? (
-                <img src={picture} alt="The picture that will be sent" className="h-32 max-w-full w-auto rounded border bg-muted object-contain" />
+                <img src={picture.preview} alt="The picture that will be sent" className="h-32 max-w-full w-auto rounded border bg-muted object-contain" />
               ) : approvedPicture && !referenceBroken ? (
                 <figure className="space-y-1">
                   <img src={approvedPicture} alt="The picture Meta approved with this template" onError={() => setReferenceBroken(true)} className="h-32 max-w-full w-auto rounded border bg-muted object-contain opacity-70" />
@@ -374,7 +374,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
           <div className="max-w-md rounded-lg bg-muted border p-3 text-sm space-y-1">
             <div className="text-xs text-muted-foreground">What {sample.name} will get</div>
             {shape?.headerImage && (picture
-              ? <img src={picture} alt="" className="w-full rounded" />
+              ? <img src={picture.preview} alt="" className="w-full rounded" />
               : <div className="rounded border border-dashed bg-background p-6 text-center text-xs text-muted-foreground">Picture not added yet</div>)}
             {header && <div className="font-semibold">{fill(header, sample.values)}</div>}
             <div className="whitespace-pre-line">{fill(body, sample.values)}</div>
