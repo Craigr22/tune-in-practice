@@ -6,10 +6,9 @@ import SectionLayout from "@/components/layout/SectionTabs";
  * and sign-ins in detail.
  */
 const TABS = [
-  { to: "/admin/people", label: "Everyone", end: true },
+  { to: "/admin/people", label: "Enquiries & contacts", end: true },
   { to: "/admin/people/students", label: "Students" },
   { to: "/admin/people/teachers", label: "Teachers" },
-  { to: "/admin/people/logins", label: "Logins" },
 ];
 
 export default function PeopleLayout() {

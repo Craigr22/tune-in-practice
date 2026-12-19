@@ -1,21 +1,21 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import WebsiteLayout from "@/routes/admin/WebsiteLayout";
+import ScheduleLayout from "@/routes/admin/ScheduleLayout";
 
 afterEach(cleanup);
 describe("Website section tabs", () => {
   it("navigates all four tabs and marks only the active link", () => {
-    render(<MemoryRouter initialEntries={["/admin/website"]}>
-      <Routes><Route path="/admin/website" element={<WebsiteLayout />}>
-        <Route index element={<div>Booking panel</div>} />
+    render(<MemoryRouter initialEntries={["/admin/schedule"]}>
+      <Routes><Route path="/admin/schedule" element={<ScheduleLayout />}>
+        <Route path="bookings" element={<div>Booking panel</div>} />
         <Route path="trials" element={<div>Trial panel</div>} />
         <Route path="classes" element={<div>Class panel</div>} />
-        <Route path="fees" element={<div>Fee panel</div>} />
+        <Route path="courses" element={<div>Fee panel</div>} />
       </Route></Routes>
     </MemoryRouter>);
-    const nav = within(screen.getByRole("navigation", { name: "Website" }));
-    for (const [label, panel] of [["Bookings", "Booking panel"], ["Trial classes", "Trial panel"], ["Classes", "Class panel"], ["Fees", "Fee panel"]]) {
+    const nav = within(screen.getByRole("navigation", { name: "Classes" }));
+    for (const [label, panel] of [["Bookings", "Booking panel"], ["Trials", "Trial panel"], ["Classes", "Class panel"], ["Courses & fees", "Fee panel"]]) {
       const link = nav.getByRole("link", { name: label });
       fireEvent.click(link);
       expect(link.getAttribute("aria-current")).toBe("page");

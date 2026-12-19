@@ -44,6 +44,7 @@ type BatchRow = {
   level?: string | null;
   audience?: string | null;
   open_for_booking?: boolean;
+  on_website?: boolean;
 };
 
 const blank = {
@@ -59,6 +60,7 @@ const blank = {
   level: NONE,
   audience: NONE,
   open_for_booking: true,
+  on_website: false,
 };
 
 export default function BatchFormDialog({
@@ -118,6 +120,7 @@ export default function BatchFormDialog({
               level: batch.level ?? NONE,
               audience: batch.audience ?? NONE,
               open_for_booking: batch.open_for_booking ?? true,
+              on_website: batch.on_website ?? false,
             }
           : { ...blank, semester_start: todayLocalIso(), instrument_id: instrumentId ?? "" },
       );
@@ -166,6 +169,8 @@ export default function BatchFormDialog({
       max_students: Number(form.max_students || 0),
       semester_start: firstClass,
       semester_end: form.semester_end || null,
+      ...(!batch || ("on_website" in batch && form.on_website !== batch.on_website) ? { on_website: form.on_website } : {}),
+      ...(batch && "audience" in batch ? { audience: form.audience === NONE ? null : form.audience } : {}),
       // A class loaded without these (before the database update) keeps
       // whatever it has, rather than being reset.
       ...(!batch || "open_for_booking" in batch
@@ -279,6 +284,10 @@ export default function BatchFormDialog({
               </SelectContent>
             </Select>
           </div>
+          {(!batch || "on_website" in batch) && <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
+            <span>Show on website<span className="block text-xs text-muted-foreground">Publish in the public weekly timetable for violin, guitar or ukulele.</span></span>
+            <Switch checked={form.on_website} onCheckedChange={v=>setForm({...form,on_website:v})} />
+          </label>}
           <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
             <span>
               <span className="font-medium">Taking new students</span>

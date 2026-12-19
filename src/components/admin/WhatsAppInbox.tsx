@@ -1,3 +1,5 @@
+import { Link, useSearchParams } from "react-router-dom";
+import { waitingPhones } from "@/lib/adminWork";
 import { useMemo, useState } from "react";
 import { RefreshCw, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -12,6 +14,8 @@ import { replyWindowOpen } from "../../../supabase/functions/_shared/whatsappRep
 
 export function WhatsAppInbox() {
   const inbox = useWhatsAppInbox();
+  const [params, setParams] = useSearchParams();
+  const waiting = params.has("waiting");
   const [phone, setPhone] = useState("");
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
@@ -22,12 +26,13 @@ export function WhatsAppInbox() {
   // Anything Meta has sent here shows the receiver works.
   const receiving = !!lastReport || (inbox.data ?? []).some((m) => m.direction === "in" && m.source === "live");
   const conversations = useMemo(() => {
+    const pending = waitingPhones(inbox.data ?? []);
     const seen = new Set<string>();
     return (inbox.data ?? []).filter((m) => {
       if (!m.contact_phone || seen.has(m.contact_phone)) return false;
-      seen.add(m.contact_phone); return true;
+      seen.add(m.contact_phone); return !waiting || pending.has(m.contact_phone);
     }).filter((m) => `${m.contact_name ?? ""} ${m.contact_phone}`.toLowerCase().includes(search.toLowerCase()));
-  }, [inbox.data, search]);
+  }, [inbox.data, search, waiting]);
   const incoming = messages.data?.find((m) => m.direction === "in");
   const canReply = replyWindowOpen(incoming?.sent_at);
   const sendReply = async () => {
@@ -49,6 +54,7 @@ export function WhatsAppInbox() {
     {inbox.isError && <p className="text-destructive">{(inbox.error as Error).message}</p>}
     <div className="grid md:grid-cols-[18rem_1fr] border rounded-lg min-h-[32rem]">
       <aside className="border-b md:border-b-0 md:border-r p-3 space-y-3">
+        <Button variant={waiting ? "default" : "outline"} size="sm" aria-pressed={waiting} onClick={()=>setParams(waiting ? {} : {waiting:"1"})}>Awaiting reply</Button>
         <Input aria-label="Search conversations" placeholder="Search name or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="max-h-96 overflow-y-auto space-y-1">
           {inbox.isLoading ? <p>Loading…</p> : !conversations.length ? <p className="text-sm text-muted-foreground py-6">No saved conversations yet.</p> : conversations.map((m) => <Button key={m.id} variant={phone === m.contact_phone ? "secondary" : "ghost"} className="h-auto w-full justify-start text-left py-3" onClick={() => { setPhone(m.contact_phone ?? ""); setDraft(""); }}>
@@ -58,7 +64,9 @@ export function WhatsAppInbox() {
       </aside>
       <div className="p-4 flex flex-col min-w-0">
         {!phone ? <p className="text-muted-foreground m-auto">Select a conversation</p> : <>
-          <h3 className="font-semibold pb-3 border-b">{phone}</h3>
+          <div className="flex flex-wrap gap-3 items-center pb-3 border-b"><h3 className="font-semibold">{phone}</h3>
+          <Link to="/admin/people" state={{search:phone.slice(-10)}} className="text-sm text-sky-800 underline">Find contact</Link>
+          <Link to="/admin/schedule/trials" state={{phone}} className="text-sm text-sky-800 underline">Book a trial</Link></div>
           {messages.isError && <p className="text-destructive">{(messages.error as Error).message}</p>}
           <div className="flex-1 max-h-[32rem] overflow-y-auto py-4 space-y-3">
             {[...(messages.data ?? [])].reverse().map((m) => <div key={m.id} className={`max-w-[85%] rounded-lg p-3 ${m.direction === "out" ? "ml-auto bg-primary text-primary-foreground" : "bg-muted"}`}>

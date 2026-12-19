@@ -20,7 +20,8 @@ const SELECT =
 /** Trial classes from today on, or the past ones, newest first; null before the database update. */
 export function useTrialClasses(past = false, enabled = true) {
   return useQuery({
-    queryKey: ["trial-classes", past],
+    queryKey: ["trial-classes", past, indiaNow().slice(0,10)],
+    refetchInterval: past ? false : 60000,
     enabled,
     queryFn: async (): Promise<TrialClass[] | null> => {
       const today = trialInstant(indiaNow().slice(0, 10), "00:00");

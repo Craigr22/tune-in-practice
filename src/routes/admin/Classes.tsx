@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Navigate, useSearchParams, Link } from "react-router-dom";
+import { Navigate, useSearchParams, useLocation, Link } from "react-router-dom";
 import { Plus, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -42,7 +42,7 @@ const STATE_TAG: Record<TrialState, { label: string; tone: "good" | "warn" | "mu
 };
 
 /** Ukulele, violin and guitar: regular classes and trial classes together. */
-export default function AdminClasses({ mode = "all", embedded = false }: { mode?: "all" | "trials"; embedded?: boolean } = {}) {
+export default function AdminClasses({ mode = "all", embedded = false }: { mode?: "all" | "trials" | "regular"; embedded?: boolean } = {}) {
   const { role } = useAuth();
   const [params, setParams] = useSearchParams();
   const raw = params.get("instrument");
@@ -52,11 +52,12 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
   const { data: instruments = [] } = useInstruments();
   const { data: classes = [], isLoading: classesLoading, isError: classesError } = useBatchList();
   const [showPast, setShowPast] = useState(false);
-  const { data: trials, isLoading: trialsLoading, isError: trialsError } = useTrialClasses(false);
+  const { data: trials, isLoading: trialsLoading, isError: trialsError } = useTrialClasses(false, mode !== "regular");
   const { data: pastTrials } = useTrialClasses(true, showPast);
 
   const [classForm, setClassForm] = useState<any | null | undefined>(undefined); // undefined = closed
-  const [studentsOf, setStudentsOf] = useState<string | null>(null);
+  const location = useLocation();
+  const [studentsOf, setStudentsOf] = useState<string | null>(location.state?.batch ?? null);
   const [trialForm, setTrialForm] = useState<TrialClass | null | undefined>(undefined);
   const [booking, setBooking] = useState<TrialClass | null>(null);
 
@@ -71,7 +72,7 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
 
   const matches = (name: string | null | undefined) => {
     const k = instrumentKey(name);
-    return (mode === "trials" && filter === "all") || (!!k && (filter === "all" || k === filter));
+    return (mode !== "all" && filter === "all") || (!!k && (filter === "all" || k === filter));
   };
 
   const shownClasses = useMemo(
@@ -94,7 +95,7 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
   return (
     <div className={embedded ? "min-w-0 space-y-6" : "max-w-5xl mx-auto p-4 sm:p-6 space-y-6"}>
       <div className="space-y-3">
-        {!embedded && <h1 className="text-2xl font-semibold">Classes</h1>}
+        {!embedded && <h1 className="text-2xl font-semibold">{mode === "trials" ? "Trial classes" : "Classes"}</h1>}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Instrument">
           {(["all", ...CLASS_INSTRUMENTS] as Filter[]).map((f) => (
             <button
@@ -116,15 +117,17 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
       </div>
 
       {/* Regular classes */}
-      {mode === "all" && <section className="space-y-3">
+      {mode !== "trials" && <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h2 className="text-lg font-semibold">Regular classes</h2>
-            <p className="text-xs text-muted-foreground">Weekly batches. See class records for statistics and archived classes.</p>
+            <p className="text-xs text-muted-foreground">Edit a class to publish its timetable. Online joining closes when the first lesson starts.</p>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+          <Link to="/admin/schedule/records" className="text-sm text-sky-800 underline">Records & archive</Link>
           <Button size="sm" onClick={() => setClassForm(null)} disabled={missingInstrument}>
             <Plus className="w-4 h-4 mr-1" /> Add class
-          </Button>
+          </Button></div>
         </div>
         {classesLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
@@ -146,14 +149,14 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
             </div>
           ))
         )}
-      <Link to="/admin/schedule/records" className="text-sm text-primary underline underline-offset-2">Class records and archived classes</Link>
+
       </section>}
 
       {/* Trial classes */}
-      <section className="space-y-3">
+      {mode !== "regular" && <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h2 className="text-lg font-semibold">Trial classes</h2>
+            {mode !== "trials" && <h2 className="text-lg font-semibold">Trial classes</h2>}
             <p className="text-xs text-muted-foreground">One-off classes to try. Every booking takes a place, however it was made.</p>
           </div>
           <Button size="sm" onClick={() => setTrialForm(null)} disabled={trialsLoading || trialsError || trials == null || missingInstrument}>
@@ -181,7 +184,7 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
               : <TrialList trials={shownPast} showInstrument={showInstrument} onEdit={setTrialForm} onBook={setBooking} />)}
           </div>
         )}
-      </section>
+      </section>}
 
       <BatchFormDialog
         open={classForm !== undefined}
@@ -232,6 +235,7 @@ function ClassCard({ b, showInstrument, onEdit, onStudents }: {
           {showInstrument && <span className="text-sm">{b.instruments?.name}</span>}
           {b.audience && <Tag>{b.audience}</Tag>}
           {b.level && <Tag>{b.level}</Tag>}
+          {"on_website" in b && <Tag tone={b.on_website ? "good" : "muted"}>{b.on_website ? "Listed on website" : "Hidden from website"}</Tag>}
           {!open && <Tag tone="muted">Not taking students</Tag>}
         </div>
         <div className="text-xs text-muted-foreground">
@@ -247,7 +251,7 @@ function ClassCard({ b, showInstrument, onEdit, onStudents }: {
         {canClose && (
           <label className="flex items-center gap-2 text-xs mr-1">
             <Switch checked={open} disabled={setOpen.isPending} onCheckedChange={toggle} aria-label={`${b.code ?? "Class"} taking new students`} />
-            Taking students
+            Online admissions
           </label>
         )}
         <Button variant="outline" size="sm" onClick={onStudents}>Students</Button>

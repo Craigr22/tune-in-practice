@@ -40,7 +40,7 @@ export default function PersonPanel({ person, onClose }: { person: Person | null
     if (!e) return;
     try {
       await makeStudent.mutateAsync(e);
-      toast.success(`${e.name} is now a student — put them in a class from Schedule → Classes`);
+      toast.success(`${e.name} is now a student — put them in a class from the Classes tab`);
       onClose();
     } catch (err: any) {
       toast.error(err?.message ?? "Couldn't make them a student");

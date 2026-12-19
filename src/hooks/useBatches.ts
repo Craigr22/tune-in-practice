@@ -51,6 +51,7 @@ export type BatchInput = {
   level?: string | null;
   audience?: string | null;
   open_for_booking?: boolean;
+  on_website?: boolean;
 };
 
 /** Columns added with the Classes page; a save before that database update leaves them out. */
@@ -82,6 +83,7 @@ export function useSaveBatch() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["batch-list"] });
+      qc.invalidateQueries({ queryKey: ["finance-dataset"] });
       qc.invalidateQueries({ queryKey: ["website"] });
       qc.invalidateQueries({ queryKey: ["batches"] });
       qc.invalidateQueries({ queryKey: ["admin-sessions"] });
@@ -100,6 +102,7 @@ export function useSetBatchOpen() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["batch-list"] });
+      qc.invalidateQueries({ queryKey: ["finance-dataset"] });
       qc.invalidateQueries({ queryKey: ["website"] });
       qc.invalidateQueries({ queryKey: ["batches"] });
     },
@@ -117,6 +120,7 @@ export function useSetBatchActive() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["batch-list"] });
+      qc.invalidateQueries({ queryKey: ["finance-dataset"] });
       qc.invalidateQueries({ queryKey: ["website"] });
       qc.invalidateQueries({ queryKey: ["batches"] });
       qc.invalidateQueries({ queryKey: ["admin-sessions"] });

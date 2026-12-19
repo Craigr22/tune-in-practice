@@ -1,3 +1,4 @@
+import "@/styles/admin-home.css";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { SongsProvider } from "@/hooks/useSongs";
@@ -20,6 +21,15 @@ const TopNav = () => {
   // Below ~900px the header's contents don't fit, so they live behind a menu.
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => setMenuOpen(false), [path]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    const outside = (e: MouseEvent) => { if (!(e.target as Element).closest(".topnav")) setMenuOpen(false); };
+    document.addEventListener("keydown", escape);
+    document.addEventListener("click", outside);
+    return () => { document.removeEventListener("keydown", escape); document.removeEventListener("click", outside); };
+  }, [menuOpen]);
 
   const go = (to: string) => {
     setMenuOpen(false);
@@ -57,18 +67,16 @@ const TopNav = () => {
           { to: "/teacher/schedule", label: "Calendar", active: isActive("/teacher/schedule") },
         ]
       : [
-          // Six sections, one word each. A section's parts are tabs inside it
-          // (SectionTabs), so new admin pages don't add items here.
-          { to: "/admin/schedule", label: "Schedule", active: isActive("/admin/schedule") },
+          { to: "/admin/home", label: "Home", active: isActive("/admin/home") },
           { to: "/admin/people", label: "People", active: isActive("/admin/people") },
+          { to: "/admin/schedule", label: "Classes", active: isActive("/admin/schedule") },
           { to: "/admin/whatsapp", label: "WhatsApp", active: isActive("/admin/whatsapp") },
-          { to: "/admin/website", label: "Website", active: isActive("/admin/website") },
-          { to: "/admin/coursework", label: "Coursework", active: isActive("/admin/coursework") },
           { to: "/admin/finance", label: "Finance", active: isActive("/admin/finance") },
+          { to: "/admin/coursework", label: "Academics", active: isActive("/admin/coursework") },
         ];
 
   const onViewAsChange = (v: string) => {
-    if (!v) { setViewAs(null); go("/admin/schedule"); return; }
+    if (!v) { setViewAs(null); go("/admin/home"); return; }
     const [r, id] = v.split(":");
     const person = accounts.find((a) => a.id === id && a.role === r);
     if (!person) return;
@@ -77,9 +85,9 @@ const TopNav = () => {
   };
 
   return (
-    <nav className="topnav" aria-label="Primary navigation">
+    <nav className={role === "admin" ? "topnav admin-nav" : "topnav"} aria-label="Primary navigation">
       <Link to="/" className="brand text-center" onClick={onNav} aria-label="BAM home">
-        <span className="dot" aria-hidden></span>bam <span className="uku" aria-hidden></span>
+        <span className="dot" aria-hidden></span>bam {role === "admin" ? null : <span className="uku" aria-hidden></span>}
       </Link>
       <div className="nav-spacer"></div>
       <div className="nav-links">
@@ -123,7 +131,7 @@ const TopNav = () => {
           {viewAs && (
             <button
               className="role-btn active"
-              onClick={() => { setViewAs(null); go("/admin/schedule"); }}
+              onClick={() => { setViewAs(null); go("/admin/home"); }}
               title="Return to your own account"
             >
               Exit
@@ -132,10 +140,18 @@ const TopNav = () => {
         </div>
       )}
 
-      <div className="role-toggle" title={signedInAs}>
+      {role === "admin" && <div className="role-toggle relative" style={{position:"relative"}}>
+        <button className="role-btn active" aria-label="Account settings" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{initials} ▾</button>
+        {menuOpen && <div className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-white border shadow-lg p-2 grid text-sm">
+          <span className="p-2 truncate text-muted-foreground">{signedInAs}</span>
+          <Link className="p-2 hover:bg-muted" onClick={onNav} to="/admin/people/logins">Manage logins</Link>
+          <button className="p-2 text-left hover:bg-muted" onClick={signOut}>Sign out</button>
+        </div>}
+      </div>}
+      {role !== "admin" && <div className="role-toggle" title={signedInAs}>
         <span className="role-btn active" style={{ pointerEvents: "none" }}>{initials}</span>
         <button className="role-btn" onClick={signOut}>Sign out</button>
-      </div>
+      </div>}
 
       {/* Phones: one button for everything the header can't fit. */}
       <button
@@ -184,6 +200,7 @@ const TopNav = () => {
             </label>
           )}
 
+          {role === "admin" && <Link className="nav-sheet-link" to="/admin/people/logins" onClick={onNav}>Manage logins</Link>}
           <div className="nav-sheet-foot">
             <span className="nav-sheet-email">{signedInAs}</span>
             <button className="nav-sheet-signout" onClick={signOut}>Sign out</button>

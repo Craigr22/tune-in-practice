@@ -13,10 +13,10 @@ test("website tabs are reachable at phone and desktop widths", async ({ page }) 
   await page.getByRole("button", { name: /sign in/i }).click();
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    const nav = page.getByRole("navigation", { name: "Website", exact: true });
+    const nav = page.getByRole("navigation", { name: "Classes", exact: true });
     for (const [label, heading] of [
-      ["Bookings", "Bookings"], ["Trial classes", "Trial classes"],
-      ["Classes", "Classes on the website"], ["Fees", "Fees"],
+      ["Bookings", "Bookings"], ["Trials", "Trial classes"],
+      ["Classes", "Classes"], ["Courses & fees", "Courses & fees"],
     ]) {
       const link = nav.getByRole("link", { name: label, exact: true });
       await link.click();
@@ -25,4 +25,43 @@ test("website tabs are reachable at phone and desktop widths", async ({ page }) 
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     }
   }
+});
+
+// Replace only the test browser's database module. No real admin credentials,
+// records, messages or payments are used in this layout test.
+test("front desk works on narrow phones and desktop with a fixture admin", async ({ page }) => {
+  const failures: string[] = [];
+  page.on("pageerror", e => failures.push(e.message));
+  await page.route("**/src/integrations/supabase/client.ts*", route => route.fulfill({
+    contentType:"text/javascript",
+    body:`
+      const session={user:{id:'fixture',email:'admin@example.test'}};
+      const chain=(data)=>new Proxy({}, {get:(_,k)=>k==='then'?
+        resolve=>resolve({data,error:null,count:data.length}):()=>chain(data)});
+      export const supabase={
+        auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),getSession:async()=>({data:{session}})},
+        from:t=>chain(t==='user_roles'?[{role:'admin'}]:t==='instruments'?[{id:'demo',name:'Violin'}]:[]),
+        rpc:async()=>({data:[],error:null}),
+        functions:{invoke:async()=>({data:{ready:false},error:null})}
+      };`,
+  }));
+  await page.route("**/*.supabase.co/**",route=>route.abort());
+  await page.goto("/admin");
+  await expect(page.getByRole("heading",{name:"Today at BAM"})).toBeVisible();
+  for(const width of [320,390,1440]){
+    await page.setViewportSize({width,height:844});
+    await page.goto("/admin/home");
+    await expect(page.getByText("Needs attention",{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.getByRole("link",{name:"Book a trial",exact:true}).click();
+    const nav=page.getByRole("navigation",{name:"Classes",exact:true});
+    for(const [label,title] of [["Trials","Trial classes"],["Bookings","Bookings"],["Courses & fees","Courses & fees"],["Classes","Classes"]]){
+      await nav.getByRole("link",{name:label,exact:true}).click();
+      await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+  await page.goto("/admin/website/fees");
+  await expect(page).toHaveURL(/admin\/schedule\/courses/);
+  expect(failures).toEqual([]);
 });

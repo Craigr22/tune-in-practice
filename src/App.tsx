@@ -25,7 +25,8 @@ const AdminTeachers = lazy(() => import("@/routes/admin/Teachers"));
 const AdminUsers = lazy(() => import("@/routes/admin/Users"));
 const ScheduleLayout = lazy(() => import("@/routes/admin/ScheduleLayout"));
 const AdminClasses = lazy(() => import("@/routes/admin/Classes"));
-const WebsiteLayout = lazy(() => import("@/routes/admin/WebsiteLayout"));
+const AdminHome = lazy(() => import("@/routes/admin/Home"));
+const Marketing = lazy(() => import("@/routes/admin/Marketing"));
 const AdminSchedule = lazy(() => import("@/routes/admin/Schedule"));
 const AdminCoursework = lazy(() => import("@/routes/admin/Coursework"));
 const AdminRoomUsage = lazy(() => import("@/routes/admin/RoomUsage"));
@@ -78,7 +79,7 @@ const Gate = ({ children }: { children: ReactNode }) => {
 /** Send each signed-in user to their own home instead of always the student page. */
 const RoleHome = () => {
   const { role } = useAuth();
-  if (role === "admin") return <Navigate to="/admin/schedule" replace />;
+  if (role === "admin") return <Navigate to="/admin/home" replace />;
   if (role === "teacher") return <Navigate to="/teacher/classes" replace />;
   if (role === "student") return <Navigate to="/student" replace />;
   // Signed in, but no role assigned yet — say so rather than showing an empty
@@ -130,10 +131,14 @@ const App = () => (
 
                 
                 {/* Admin: six sections, each with its parts as tabs (SectionTabs). */}
-                <Route path="/admin" element={<Navigate to="/admin/schedule" replace />} />
+                <Route path="/admin" element={<Navigate to="/admin/home" replace />} />
+                <Route path="/admin/home" element={<RequireRole role="admin"><AdminHome /></RequireRole>} />
                 <Route path="/admin/schedule" element={<RequireRole role="admin"><ScheduleLayout /></RequireRole>}>
                   <Route index element={<AdminSchedule view="calendar" />} />
-                  <Route path="classes" element={<AdminClasses />} />
+                  <Route path="classes" element={<AdminClasses mode="regular" />} />
+                  <Route path="trials" element={<AdminClasses mode="trials" />} />
+                  <Route path="bookings" element={<AdminWebsite part="bookings" />} />
+                  <Route path="courses" element={<AdminWebsite part="fees" />} />
                   <Route path="records" element={<AdminSchedule view="classes" />} />
                   <Route path="rooms" element={<AdminRoomUsage />} />
                 </Route>
@@ -149,14 +154,13 @@ const App = () => (
                 </Route>
                 <Route path="/admin/whatsapp" element={<RequireRole role="admin"><WhatsAppLayout /></RequireRole>}>
                   <Route index element={<AdminWhatsApp part="messages" />} />
+                  <Route path="marketing" element={<Marketing />} />
                   <Route path="broadcasts" element={<AdminWhatsApp part="broadcasts" />} />
                 </Route>
-                <Route path="/admin/website" element={<RequireRole role="admin"><WebsiteLayout /></RequireRole>}>
-                  <Route index element={<AdminWebsite part="bookings" />} />
-                  <Route path="trials" element={<AdminWebsite part="trials" />} />
-                  <Route path="classes" element={<AdminWebsite part="classes" />} />
-                  <Route path="fees" element={<AdminWebsite part="fees" />} />
-                </Route>
+                <Route path="/admin/website" element={<Navigate to="/admin/schedule/bookings" replace />} />
+                <Route path="/admin/website/trials" element={<Navigate to="/admin/schedule/trials" replace />} />
+                <Route path="/admin/website/classes" element={<Navigate to="/admin/schedule/classes" replace />} />
+                <Route path="/admin/website/fees" element={<Navigate to="/admin/schedule/courses" replace />} />
                 <Route path="/admin/classes" element={<Navigate to="/admin/schedule/classes" replace />} />
                 <Route path="/admin/coursework" element={<RequireRole role="admin"><AdminCoursework /></RequireRole>} />
                 {/* Earlier addresses, kept so bookmarks and old links still land */}

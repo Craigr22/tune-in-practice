@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { Calendar, dateFnsLocalizer, Views, type Event } from "react-big-calendar";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { format, parse, startOfWeek, getDay } from "date-fns";
@@ -95,7 +95,7 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
   const [formBatch, setFormBatch] = useState<any | null | undefined>(undefined); // undefined = closed
   const [selectedSession, setSelectedSession] = useState<Row | null>(null);
   const [sessionEdit, setSessionEdit] = useState({ date: "", time: "", duration: 60 });
-  const [openBatch, setOpenBatch] = useState<string | null>(null);
+  const [openBatch, setOpenBatch] = useState<string | null>(useLocation().state?.batch ?? null);
   const [cancellingBatch, setCancellingBatch] = useState<any | null>(null);
   const [queryRange, setQueryRange] = useState(() => calendarQueryRange(null));
   const setActive = useSetBatchActive();

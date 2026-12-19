@@ -1,12 +1,13 @@
-import { Link } from "react-router-dom";
-import AdminClasses from "./Classes";
+import { Link, useSearchParams } from "react-router-dom";
+import { useTrialClasses } from "@/hooks/useTrials";
+import { BOOKING_STATUS, longDate, clock, sourceLabel } from "@/lib/classes";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
 import { useInstruments } from "@/hooks/useTeachers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
+
 import { formatINR } from "@/lib/finance";
 import { toast } from "sonner";
 
@@ -28,8 +29,6 @@ const missing = (e: { code?: string; message?: string } | null) =>
 
 const IST = "Asia/Kolkata";
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const AUDIENCES = ["Kids", "Adults", "Women only"] as const;
-
 /** "Sun, 21 Dec, 10:00 am" in India time. */
 const fmtWhen = (iso: string) =>
   new Intl.DateTimeFormat("en-IN", {
@@ -49,18 +48,6 @@ const fmtTime = (t: string) => {
   );
 };
 
-/** "2027-01-09" → "Sat, 9 Jan". */
-const fmtDay = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", {
-    timeZone: "UTC",
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
-
-/** Today's date in India, as "YYYY-MM-DD". */
-const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-
 const errorText = (e: any) => e?.message ?? "Couldn't save";
 
 // ---------------------------------------------------------------------------
@@ -73,21 +60,6 @@ interface Fee {
   registration_fee: number;
   trial_fee: number | null;
   is_active: boolean;
-}
-
-interface WebsiteClass {
-  id: string;
-  code: string | null;
-  day_of_week: number;
-  start_time: string;
-  max_students: number;
-  semester_start: string | null;
-  audience: string | null;
-  on_website: boolean;
-  open_for_booking?: boolean;
-  instruments: { name: string } | null;
-  teachers: { name: string } | null;
-  enrolled: number;
 }
 
 /** Null until the database update has been applied. */
@@ -108,34 +80,16 @@ function usePortalQuery<T>(key: string, fn: () => Promise<{ data: T | null; erro
 
 const useFees = (enabled: boolean) => usePortalQuery<Fee[]>("fees", () => db.from("website_fees").select("*"), enabled);
 
-function useClasses(enabled: boolean) {
-  return usePortalQuery<WebsiteClass[]>("classes", async () => {
-    const { data, error } = await db
-      .from("batches")
-      .select(
-        "*, instruments(name), teachers(name), enrollments(count)",
-      )
-      .eq("is_active", true)
-      .eq("enrollments.status", "active")
-      .order("day_of_week")
-      .order("start_time");
-    const rows = (data ?? []).map((b: any) => ({ ...b, enrolled: b.enrollments?.[0]?.count ?? 0 }));
-    rows.sort((a: WebsiteClass, b: WebsiteClass) =>
-      (a.instruments?.name ?? "").localeCompare(b.instruments?.name ?? ""),
-    );
-    return { data: error ? null : rows, error };
-  }, enabled);
-}
-
-const useBookings = (enabled: boolean) =>
-  usePortalQuery<any[]>("bookings", () =>
-    db
+const useBookings = (enabled: boolean, issues: boolean) =>
+  usePortalQuery<any[]>(issues ? "booking-errors" : "bookings", () => {
+    const query = db
       .from("website_bookings")
       .select(
         "id, created_at, kind, student_name, student_age, parent_name, phone, amount, status, username, notes, razorpay_payment_id, batches(code, day_of_week, start_time, instruments(name)), trial_classes(starts_at, instruments(name))",
       )
-      .order("created_at", { ascending: false })
-      .limit(50),
+      .order("created_at", { ascending: false });
+    return issues ? query.eq("status","error").not("razorpay_payment_id","is",null) : query.limit(50);
+    },
     enabled,
   );
 
@@ -159,31 +113,43 @@ function useRefresh() {
 // ---------------------------------------------------------------------------
 // Page
 
-export default function AdminWebsite({ part = "bookings" }: { part?: "bookings" | "trials" | "classes" | "fees" }) {
+export default function AdminWebsite({ part }: { part: "bookings" | "fees" }) {
+  const [params, setParams] = useSearchParams();
+  const issues = params.has("issues");
   const fees = useFees(part === "fees");
-  const classes = useClasses(part === "classes");
-  const bookings = useBookings(part === "bookings");
+  const bookings = useBookings(part === "bookings", issues);
   const payments = usePaymentSetup();
-  const active = part === "fees" ? fees : part === "classes" ? classes : bookings;
-
+  const active = part === "fees" ? fees : bookings;
   return (
     <div className="min-w-0 p-4 sm:p-6 max-w-6xl mx-auto space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Website</h1>
-          <p className="text-sm text-muted-foreground">Manage public availability, fees and online bookings.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">{part === "fees" ? "Courses & fees" : "Bookings"}</h1>
         <PaymentStatus setup={payments.data} loading={payments.isLoading} />
       </div>
-      {part === "trials" ? <AdminClasses mode="trials" embedded /> :
-        active.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> :
-        active.isError ? <div role="alert" className="rounded-lg border p-4 text-sm">Couldn't load this page. <Button variant="outline" size="sm" onClick={() => active.refetch()}>Retry</Button></div> :
-        active.data === null ? <div className="rounded-lg border p-4 text-sm text-muted-foreground">Website booking isn't switched on yet: its database update hasn't been applied.</div> :
-        part === "classes" ? <ClassesSection classes={classes.data ?? []} /> :
+      {part === "bookings" && <button className="rounded-lg border p-2 text-sm aria-pressed:bg-sky-100" aria-pressed={issues}
+        onClick={()=>setParams(issues ? {} : {issues:"1"})}>Only payments needing help</button>}
+      {active.isLoading ? <p>Loading…</p> :
+        active.isError ? <div role="alert">Couldn’t load this page. <Button onClick={() => active.refetch()}>Retry</Button></div> :
+        active.data === null ? <p>Website booking requires the database update.</p> :
         part === "fees" ? <FeesSection fees={fees.data ?? []} /> :
-        <BookingsSection bookings={bookings.data ?? []} />}
+        <BookingsSection bookings={bookings.data ?? []} issues={issues} />}
+      {part === "bookings" && !issues && <StaffBookings />}
     </div>
   );
+}
+
+function StaffBookings() {
+  const trials = useTrialClasses();
+  const rows = trials.data?.flatMap(t=>(t.trial_bookings??[]).filter(b=>!b.website).map(b=>({t,b})));
+  return <section className="space-y-3">
+    <h2 className="font-semibold text-lg">Staff trial bookings</h2>
+    <Link className="text-sm text-sky-800 underline" to="/admin/schedule/trials">Manage attendance and bookings</Link>
+    {trials.isLoading ? <p>Loading…</p> : !rows ? <p>Staff bookings unavailable.</p> : !rows.length ? <p>No staff bookings from today onwards.</p> :
+    rows.map(({t,b})=><div key={b.id} className="border rounded-lg p-3 text-sm flex justify-between gap-3 flex-wrap">
+      <strong>{b.name}</strong><span>{t.instruments?.name} · {longDate(t.on_date)} · {clock(t.start_time)}</span>
+      <span>{sourceLabel(b.source)} · {BOOKING_STATUS[b.status]}</span>
+    </div>)}
+  </section>;
 }
 
 function PaymentStatus({ setup, loading }: { setup: { ready: boolean; webhook: boolean } | null | undefined; loading: boolean }) {
@@ -211,110 +177,13 @@ function Section({ title, intro, children }: { title: string; intro: string; chi
 }
 
 // ---------------------------------------------------------------------------
-// Classes
-
-function ClassesSection({ classes }: { classes: WebsiteClass[] }) {
-  const refresh = useRefresh();
-  const update = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: Partial<Pick<WebsiteClass, "audience" | "on_website">> }) => {
-      const { error } = await db.from("batches").update(patch).eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: refresh,
-    onError: (e) => toast.error(errorText(e)),
-  });
-  const today = todayIst();
-
-  return (
-    <Section
-      title="Classes on the website"
-      intro="Switch on the classes the website should show. They appear in each course's weekly timetable, with who they're for; no student is named. One that hasn't started yet can also be joined online, until its first class, while it has places and its instrument has a joining fee."
-    >
-      <Link to="/admin/schedule/classes" className="text-sm text-primary underline underline-offset-2">Manage class schedule and capacity</Link>
-      <div className="min-w-0 border rounded-lg overflow-x-auto">
-        <table className="block md:table w-full text-sm">
-          <thead className="hidden md:table-header-group bg-muted">
-            <tr>
-              <th className="text-left p-3">Class</th>
-              <th className="text-left p-3">Who it's for</th>
-              <th className="text-left p-3">Places taken</th>
-              <th className="text-left p-3">On the website</th>
-            </tr>
-          </thead>
-          <tbody className="block md:table-row-group">
-            {classes.map((c) => {
-              const full = c.max_students > 0 && c.enrolled >= c.max_students;
-              return (
-                <tr key={c.id} className="grid grid-cols-2 md:table-row border-t align-top">
-                  <td className="col-span-2 min-w-0 p-3">
-                    <div className="font-medium">
-                      {c.instruments?.name ?? "Class"} · {DOW[c.day_of_week]} {fmtTime(c.start_time)}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {[
-                        c.teachers?.name,
-                        c.code,
-                        c.semester_start && c.semester_start > today ? `starts ${fmtDay(c.semester_start)}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  </td>
-                  <td className="min-w-0 p-3">
-                    <span className="block md:hidden text-xs text-muted-foreground mb-1">Who it’s for</span>
-                    <select
-                      aria-label={`Who ${c.code ?? "this class"} is for`}
-                      value={c.audience ?? ""}
-                      onChange={(e) => update.mutate({ id: c.id, patch: { audience: e.target.value || null } })}
-                      className="max-w-full border rounded-md h-9 px-2 bg-background"
-                    >
-                      <option value="">Anyone</option>
-                      {AUDIENCES.map((a) => (
-                        <option key={a} value={a}>
-                          {a}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className="min-w-0 p-3 tabular-nums">
-                    <span className="block md:hidden text-xs text-muted-foreground mb-1">Places taken</span>
-                    {c.enrolled} of {c.max_students}
-                    {full && <span className="ml-2 text-xs text-muted-foreground">(full)</span>}
-                    {c.open_for_booking === false && <span className="block text-xs text-amber-700">Closed to new students</span>}
-                  </td>
-                  <td className="col-span-2 min-w-0 p-3">
-                    <span className="block md:hidden text-xs text-muted-foreground mb-1">On the website</span>
-                    <Switch
-                      aria-label={`Show ${c.code ?? "this class"} on the website`}
-                      checked={c.on_website}
-                      onCheckedChange={(on) => update.mutate({ id: c.id, patch: { on_website: on } })}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-            {classes.length === 0 && (
-              <tr>
-                <td colSpan={4} className="col-span-2 p-6 text-center text-muted-foreground">
-                  No running classes. Add them under Schedule.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </Section>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Fees
 
 function FeesSection({ fees }: { fees: Fee[] }) {
   const { data: instruments = [] } = useInstruments();
   return (
     <Section
-      title="Fees"
+      title="Online fees by instrument"
       intro="What the website charges, per instrument. Joining takes the first fee (plus any one-off registration) and makes the student, their place in the class and their login. Leave a fee empty to keep that kind of booking offline."
     >
       <div className="min-w-0 border rounded-lg overflow-x-auto">
@@ -379,7 +248,12 @@ function FeeRow({ instrument, fee }: { instrument: { id: string; name: string };
 
   return (
     <tr className="grid grid-cols-2 md:table-row border-t">
-      <td className="col-span-2 p-3 font-medium">{instrument.name}</td>
+      <td className="col-span-2 p-3 font-medium">{instrument.name}
+        {["violin","guitar","ukulele"].includes(instrument.name.toLowerCase()) &&
+          <div className="mt-2 flex gap-3 text-xs text-sky-800">
+            <Link to={"/admin/schedule/classes?instrument="+instrument.name.toLowerCase()}>Classes</Link>
+            <a target="_blank" rel="noreferrer" href={"https://bamacademyofmusic.com/courses/"+instrument.name.toLowerCase()}>Preview</a>
+          </div>}</td>
       <td className="min-w-0 p-3">
         <span className="block md:hidden text-xs text-muted-foreground mb-1">Joining fee (₹)</span>
         <Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="e.g. 3500" className="w-full md:w-28" aria-label={`${instrument.name} joining fee`} />
@@ -425,11 +299,11 @@ function bookingStatus(b: any): { text: string; tone: string } {
   return { text: "Started, not paid", tone: "text-muted-foreground" };
 }
 
-function BookingsSection({ bookings }: { bookings: any[] }) {
+function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolean }) {
   return (
     <Section
-      title="Bookings"
-      intro="The latest 50 from the website. A paid joining booking becomes a student on its own, with their place, the payment and a login; a paid trial becomes an enquiry. Only one marked “Paid, needs you” needs anything from you."
+      title="Online bookings"
+      intro={issues ? "Payment received but booking setup failed. Verify the payment before contacting the family." : "Latest 50 website attempts. Paid trials appear in People as enquiries. Paid joins create a student and login."}
     >
       <div className="min-w-0 border rounded-lg overflow-x-auto">
         <table className="block md:table w-full text-sm">

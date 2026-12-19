@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
@@ -219,7 +220,8 @@ export function TrialFormDialog({
 /** Book someone who rang, messaged or walked in onto a trial. */
 export function BookTrialDialog({ trial, onClose }: { trial: TrialClass | null; onClose: () => void }) {
   const book = useBookTrial();
-  const blank = { name: "", phone: "", category: NONE, kid_age: "", source: "phone", notes: "" };
+  const phone = String(useLocation().state?.phone ?? "");
+  const blank = { name: "", phone, category: NONE, kid_age: "", source: phone ? "whatsapp" : "phone", notes: "" };
   const [form, setForm] = useState(blank);
   const [syncedFor, setSyncedFor] = useState<string | null>(null);
   if ((trial?.id ?? null) !== syncedFor) {

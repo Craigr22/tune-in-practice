@@ -5,7 +5,7 @@ export type SectionTab = { to: string; label: string; end?: boolean };
 /**
  * The one way an admin section shows its parts: a row of tabs directly under
  * the header, each its own address. Every section uses it, so moving between
- * Schedule, People and Finance never means learning a new control — and a
+ * Classes, People and Finance never means learning a new control — and a
  * new admin page becomes a tab here rather than another item in the header.
  */
 export function SectionTabs({ label, tabs }: { label: string; tabs: SectionTab[] }) {
