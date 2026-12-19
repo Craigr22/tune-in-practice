@@ -98,8 +98,8 @@ const COLUMNS: Record<string, string[]> = {
   weekly_plan_sessions: ["completed_at", "warmup_completed", "scheduled_date"],
   user_profiles: ["last_seen_at"],
   batch_plan_shifts: ["weeks", "reason"],
-  whatsapp_messages: ["picture_url"],
-  whatsapp_broadcasts: ["picture_url"],
+  whatsapp_messages: ["picture_path"],
+  whatsapp_broadcasts: ["picture_path"],
 };
 
 const missing = (e: { message?: string; code?: string } | null) =>

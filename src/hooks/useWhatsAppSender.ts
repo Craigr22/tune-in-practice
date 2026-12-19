@@ -60,11 +60,11 @@ export interface SendResult {
 export function useSendTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { template: Template; recipients: Recipient[]; picture?: string | null }) =>
+    mutationFn: (args: { template: Template; recipients: Recipient[]; picturePath?: string | null }) =>
       callWhatsApp({
         action: "send",
         template: { name: args.template.name, language: args.template.language },
-        ...(args.picture ? { picture: args.picture } : {}),
+        ...(args.picturePath ? { picture_path: args.picturePath } : {}),
         recipients: args.recipients,
       }) as Promise<SendResult>,
     onSuccess: () => {
@@ -107,13 +107,20 @@ export function useBroadcasts() {
   });
 }
 
+/** A picture added for a template: its name in storage, and a local copy to preview. */
+export interface AddedPicture {
+  path: string;
+  preview: string;
+}
+
 /**
- * Store a picture for a template that has one, and give back the public
- * link Meta will fetch it from. JPEG or PNG, 5 MB at most: Meta's limits.
+ * Store a picture for a template that has one, in the private pictures
+ * bucket. JPEG or PNG, 5 MB at most: Meta's limits. The send function
+ * gives Meta a signed link to it.
  */
 export function useAddWhatsAppPicture() {
   return useMutation({
-    mutationFn: async (file: File): Promise<string> => {
+    mutationFn: async (file: File): Promise<AddedPicture> => {
       if (!PICTURE_TYPES.includes(file.type)) throw new Error("Choose a JPEG or PNG picture");
       if (file.size > PICTURE_MAX_BYTES) throw new Error("The picture must be 5 MB or smaller");
       const path = `broadcasts/${crypto.randomUUID()}.${file.type === "image/png" ? "png" : "jpg"}`;
@@ -124,7 +131,22 @@ export function useAddWhatsAppPicture() {
         if (/bucket not found/i.test(error.message ?? "")) throw new Error("Sending pictures isn't switched on yet: the database update hasn't been applied.");
         throw error;
       }
-      return supabase.storage.from("whatsapp_media").getPublicUrl(path).data.publicUrl;
+      return { path, preview: URL.createObjectURL(file) };
+    },
+  });
+}
+
+/** A short-lived link to show a sent picture in the portal; null while loading or if it's gone. */
+export function useSentPictureLink(path: string | null | undefined) {
+  return useQuery({
+    queryKey: ["whatsapp-picture", path],
+    enabled: !!path,
+    staleTime: 50 * 60_000,
+    retry: false,
+    queryFn: async (): Promise<string | null> => {
+      const { data, error } = await supabase.storage.from("whatsapp_media").createSignedUrl(path!, 60 * 60);
+      if (error) return null;
+      return data?.signedUrl ?? null;
     },
   });
 }
