@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { Calendar, dateFnsLocalizer, Views, type Event } from "react-big-calendar";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { format, parse, startOfWeek, getDay } from "date-fns";
@@ -72,7 +72,7 @@ const ROOM_COLORS = [
   { bg: "hsl(280 65% 60%)", fg: "#fff" }, // purple
 ];
 
-export default function AdminSchedule() {
+export default function AdminSchedule({ view = "calendar" }: { view?: "calendar" | "classes" }) {
   // A seven-column grid is unreadable on a phone; agenda lists the same
   // sessions as a scrollable list of days.
   const isPhone = useIsPhone();
@@ -92,11 +92,10 @@ export default function AdminSchedule() {
 
   const { role } = useAuth();
   const qc = useQueryClient();
-  const [view, setView] = useState<"calendar" | "classes">("calendar");
   const [formBatch, setFormBatch] = useState<any | null | undefined>(undefined); // undefined = closed
   const [selectedSession, setSelectedSession] = useState<Row | null>(null);
   const [sessionEdit, setSessionEdit] = useState({ date: "", time: "", duration: 60 });
-  const [openBatch, setOpenBatch] = useState<string | null>(null);
+  const [openBatch, setOpenBatch] = useState<string | null>(useLocation().state?.batch ?? null);
   const [cancellingBatch, setCancellingBatch] = useState<any | null>(null);
   const [queryRange, setQueryRange] = useState(() => calendarQueryRange(null));
   const setActive = useSetBatchActive();
@@ -265,24 +264,8 @@ export default function AdminSchedule() {
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        <h1 className="text-2xl font-semibold">Schedule</h1>
+        <h1 className="text-2xl font-semibold">{view === "calendar" ? "Calendar" : "Classes"}</h1>
         <div className="flex items-center gap-2">
-          <div className="flex rounded-md border overflow-hidden">
-            <button
-              aria-pressed={view === "calendar"}
-              onClick={() => setView("calendar")}
-              className={`px-3 py-1.5 text-sm ${view === "calendar" ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
-            >
-              Calendar
-            </button>
-            <button
-              aria-pressed={view === "classes"}
-              onClick={() => setView("classes")}
-              className={`px-3 py-1.5 text-sm ${view === "classes" ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
-            >
-              Classes
-            </button>
-          </div>
           <Button onClick={() => setFormBatch(null)}><Plus className="w-4 h-4 mr-1" />New class</Button>
         </div>
       </div>

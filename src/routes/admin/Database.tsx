@@ -1,3 +1,4 @@
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -29,12 +30,18 @@ const pill: Record<string, string> = {
  */
 export default function Database() {
   const { people, loading, ready, students, enquiries } = usePeopleDatabase();
-  const [view, setView] = useState<View>("all");
-  const [status, setStatus] = useState<string>("");
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const preset = params.get("view");
+  const [view, setView] = useState<View>(preset === "due" ? "due" : ["new","enrol"].includes(preset ?? "") ? "enquiries" : "all");
+  const [status, setStatus] = useState<string>(preset === "new" ? "new" : "");
   const [course, setCourse] = useState<string>("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState<string>(location.state?.search ?? "");
   const [limit, setLimit] = useState(SHOW);
-  const [open, setOpen] = useState<Person | null>(null);
+  const [selected, setSelected] = useState<string | undefined>(location.state?.personKey);
+  const [manual, setManual] = useState<Person | null>(null);
+  const open = manual ?? people.find(p => p.key === selected) ?? null;
+  const setOpen = (person: Person | null) => { setSelected(undefined); setManual(person); };
   const today = toLocalIso();
 
   const counts = useMemo(() => ({
@@ -66,7 +73,7 @@ export default function Database() {
   const tab = (v: View, label: string, n: number) => (
     <button
       key={v}
-      onClick={() => { setView(v); setLimit(SHOW); }}
+      onClick={() => { setView(v); setStatus(""); setLimit(SHOW); }}
       className={`px-3 py-1.5 text-sm rounded-md ${view === v ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
     >
       {label} <span className="opacity-70 tabular-nums">{n.toLocaleString()}</span>
@@ -77,8 +84,8 @@ export default function Database() {
     <div className="p-6 max-w-6xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Database</h1>
-          <p className="text-sm text-muted-foreground">Every student, and everyone who has asked about lessons.</p>
+          <h1 className="text-2xl font-bold">Enquiries & contacts</h1>
+          <p className="text-sm text-muted-foreground">{preset === "enrol" ? "Choose an enquiry to convert it to a student, then assign a class. For a new contact, start with Add enquiry." : "Search students and enquiries, or check who needs a follow-up."}</p>
         </div>
         {ready && (
           <div className="flex flex-wrap gap-2">
@@ -97,7 +104,7 @@ export default function Database() {
       )}
 
       <div className="flex flex-wrap gap-1 border-b pb-3">
-        {tab("all", "Everyone", counts.all)}
+        {tab("all", "All", counts.all)}
         {tab("students", "Students", counts.students)}
         {tab("enquiries", "Enquiries", counts.enquiries)}
         {tab("due", "Follow up due", counts.due)}

@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { useExpenses, useSaveExpense, useDeleteExpense, ExpenseRow } from "@/hooks/useExpenses";
 import { useLocations } from "@/hooks/useLocations";
@@ -29,9 +30,10 @@ export default function Expenses() {
   const deleteExpense = useDeleteExpense();
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
+  const [params] = useSearchParams();
+  const [categoryFilter, setCategoryFilter] = useState(params.get("category") === "marketing" ? "marketing" : "");
   const [officeFilter, setOfficeFilter] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(params.get("add") === "1");
   const [editing, setEditing] = useState<ExpenseRow | null>(null);
 
   const rows = useMemo(() => {
@@ -197,7 +199,9 @@ function ExpenseDialog({
   editing: ExpenseRow | null;
   save: (v: any) => Promise<unknown>;
 }) {
-  const [category, setCategory] = useState(editing?.category ?? "rent");
+  const [params] = useSearchParams();
+  const initialCategory = params.get("category") === "marketing" ? "marketing" : "rent";
+  const [category, setCategory] = useState(editing?.category ?? initialCategory);
   const [amount, setAmount] = useState(editing ? String(editing.amount) : "");
   const [incurredOn, setIncurredOn] = useState(editing?.incurred_on ?? iso(new Date()));
   const [locationId, setLocationId] = useState(editing?.location_id ?? "");
@@ -209,7 +213,7 @@ function ExpenseDialog({
   const [lastSeed, setLastSeed] = useState(seedKey);
   if (seedKey !== lastSeed) {
     setLastSeed(seedKey);
-    setCategory(editing?.category ?? "rent");
+    setCategory(editing?.category ?? initialCategory);
     setAmount(editing ? String(editing.amount) : "");
     setIncurredOn(editing?.incurred_on ?? iso(new Date()));
     setLocationId(editing?.location_id ?? "");
@@ -259,7 +263,7 @@ function ExpenseDialog({
               {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
             </select>
           </div>
-          <Textarea placeholder="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <Textarea placeholder={category === "marketing" ? "Campaign name, matching the enquiry source" : "Notes"} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>

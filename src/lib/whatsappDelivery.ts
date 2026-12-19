@@ -43,6 +43,7 @@ export interface AccountHealth {
     can_send_message?: string;
     entities?: {
       entity_type: string;
+      id?: string;
       can_send_message?: string;
       errors?: { error_code?: number; error_description?: string; possible_solution?: string }[];
       additional_info?: string[];
@@ -62,6 +63,9 @@ const PART: Record<string, string> = {
   PHONE_NUMBER: "Phone number", WABA: "WhatsApp account", BUSINESS: "Business", APP: "Connection",
 };
 
+/** About phone calls over WhatsApp (SIP), which BAM doesn't use. */
+const CALLING_ERRORS = [138024, 138025];
+
 /** The account check as short lines, the overall answer first. */
 export function healthLines(h: AccountHealth): HealthLine[] {
   const out: HealthLine[] = [];
@@ -74,14 +78,19 @@ export function healthLines(h: AccountHealth): HealthLine[] {
   for (const e of h.health_status?.entities ?? []) {
     const part = PART[e.entity_type] ?? e.entity_type;
     for (const err of e.errors ?? []) {
-      // Blocked calls are reported here too; only sending matters.
-      if (e.can_send_message !== "BLOCKED") continue;
+      // Calling problems are reported here too; only messages matter. Meta
+      // gives errors for a limited part as well as a blocked one.
+      if (e.can_send_message === "AVAILABLE" || CALLING_ERRORS.includes(err.error_code ?? 0)) continue;
       const why = [err.error_description, err.possible_solution].filter(Boolean).join(" ");
-      out.push({ level: "bad", text: `${part}: ${why || "blocked"}${err.error_code ? ` (${err.error_code})` : ""}` });
+      out.push({ level: e.can_send_message === "BLOCKED" ? "bad" : "warn", text: `${part}: ${why || "blocked"}${err.error_code ? ` (${err.error_code})` : ""}` });
     }
     if (e.can_send_message === "BLOCKED" && !e.errors?.length) out.push({ level: "bad", text: `${part}: blocked, with no reason given` });
     for (const info of e.additional_info ?? []) out.push({ level: "warn", text: `${part}: ${info}` });
   }
+
+  // The account billing has to be set up on, to compare with Meta's pages.
+  const waba = h.health_status?.entities?.find((e) => e.entity_type === "WABA")?.id;
+  if (waba) out.push({ level: "unknown", text: `WhatsApp account ID: ${waba}` });
 
   const name = h.name_status;
   if (name === "APPROVED" || name === "AVAILABLE_WITHOUT_REVIEW") {

@@ -1,0 +1,45 @@
+@media(min-width:901px){.admin-nav .nav-sheet{display:none}}
+.admin-nav .role-toggle{overflow:visible}
+.admin-nav .nav-link.active{color:#00659c;background:#e5f5fd}
+@media(min-width:901px) and (max-width:1199px){.admin-nav{gap:8px;padding:12px}.admin-nav .nav-link{padding:8px}.admin-nav .role-toggle select{max-width:110px!important}}
+@media(max-width:900px){.admin-nav .nav-sheet{display:flex;flex-direction:column;max-height:80vh;overflow:auto}}
+.bam-home{background:#f5f8fb;min-height:calc(100vh - 68px);color:#192e44;position:relative}
+.desk{max-width:1170px;margin:auto;padding:34px 28px 64px;display:flex;flex-direction:column;gap:20px}
+.desk-title,.desk-actions,.desk-actions a,.desk-card h2,.desk-card h2 a,.desk-tools>a,.desk-tools button,.desk-task,.desk-lesson,.desk-summary a,.desk-search,.desk-results a{display:flex;align-items:center;gap:10px}
+.desk-title,.desk-card h2{justify-content:space-between}
+.desk-title p{color:#50657a;font-size:14px;font-weight:500}
+.desk h1{font-size:34px;line-height:1.25;font-weight:700;letter-spacing:-1.2px;margin-top:4px}
+.desk-actions{gap:24px}.desk-actions a,.desk-card h2 a{color:#006caa;font-weight:600;font-size:13px}
+.desk-actions button{background:#006fa8;color:white;padding:0 18px;height:42px;border-radius:10px}
+.desk-tools,.desk-grid,.desk-summary{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.desk-tools>a,.desk-tools button,.desk-card,.desk-summary,.desk-search,.desk-results{background:white;border:1px solid #dde6ee;border-radius:14px;box-shadow:0 2px 4px #14334c04}
+.desk-tools>a,.desk-tools button{justify-content:center;font-size:14px;min-height:57px;font-weight:600;border-radius:10px}
+.desk-tools svg,.desk-summary svg{width:19px;color:#007aaf}
+.desk-grid{grid-template-columns:0.92fr 1.12fr;gap:20px}
+.desk-card{min-width:0;overflow:hidden}
+.desk-card h2{font-size:18px;letter-spacing:-.35px;font-weight:650;padding:20px 22px;border-bottom:1px solid #e6edf3}
+.desk-card>p{padding:22px;color:#516479;font-size:14px}
+.desk-task,.desk-lesson{padding:13px 22px;font-size:14px;gap:14px;font-weight:500}
+.desk-task+.desk-task,.desk-lesson+.desk-lesson{border-top:1px solid #ebeff4}
+.desk-task strong{margin-left:auto;font-size:17px;font-variant-numeric:tabular-nums}
+.desk-task>svg{color:#8ca2b7}
+.task-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;flex-shrink:0}
+.task-icon.green{background:#e4f6ec;color:#148256}.task-icon.blue{background:#e5f3fc;color:#0079b5}
+.task-icon.gold{background:#fff3cf;color:#a06504}.task-icon.violet{background:#f0ebff;color:#6e51b9}.task-icon.rose{background:#ffece7;color:#b85638}
+.desk-agenda{max-height:355px;overflow:auto}
+.desk-lesson{min-height:77px}.desk-lesson time{font-size:13px;width:77px;flex-shrink:0;font-weight:600}
+.desk-lesson>div{border-left:3px solid #46a4d7;padding-left:14px;min-width:0;overflow-wrap:anywhere}
+.desk-lesson>div.is-trial{border-color:#edbd36}
+.desk-lesson strong{font-size:15px;text-transform:capitalize}.desk-lesson small{display:block;color:#57697b;font-size:12px;margin-top:3px}
+.desk-lesson span{margin-left:auto;font-size:12px;background:#edf6fc;color:#226689;padding:4px 9px;border-radius:7px}
+.desk-lesson .is-trial+span{background:#fff5d5;color:#936000}
+.desk-summary{grid-template-columns:1fr 1.36fr 1fr;padding:20px 0;gap:0}
+.desk-summary a{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:0 24px;color:#536779;font-size:13px}
+.desk-summary a+a{border-left:1px solid #e4eaf1}.desk-summary strong{grid-column:2;font-size:24px;letter-spacing:-.7px;color:#19344b}
+.desk-search{position:relative;padding:12px 16px;color:#60758a;order:-1;border-radius:10px}
+.desk-title{order:-2}.desk-search input{width:100%;min-width:0;outline:none;font-size:14px}
+.desk-search:focus-within{border-color:#0085c7}
+.desk-results{position:absolute;z-index:4;top:105%;left:0;right:0;padding:6px;box-shadow:var(--shadow-md);max-height:320px;overflow:auto}
+.desk-results a{padding:11px;font-size:14px}
+.desk-task:hover,.desk-lesson:hover,.desk-tools>a:hover,.desk-tools button:hover,.desk-results a:hover,.desk-summary a:hover{background:#eff8fd;color:#006ca5}
+@media(max-width:760px){.desk{padding:20px 14px 36px;gap:14px}.desk-grid,.desk-summary{grid-template-columns:1fr;gap:12px}.desk-tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.desk-tools>a,.desk-tools button{font-size:13px;min-height:48px;gap:6px}.desk-title{flex-wrap:wrap;gap:16px}.desk h1{font-size:27px}.desk-actions{flex-wrap:wrap;gap:12px;justify-content:space-between;width:100%}.desk-actions button{padding:0 12px}.desk-task,.desk-lesson{padding:12px;gap:9px}.desk-card h2{padding:16px 12px;font-size:16px}.desk-lesson time{width:61px;font-size:12px}.desk-lesson>div{padding-left:9px}.desk-summary a{display:flex;padding:4px 12px;gap:8px}.desk-summary strong{margin-left:auto;font-size:18px}.desk-summary a+a{border:0}.desk-summary{padding:10px 0}}

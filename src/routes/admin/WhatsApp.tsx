@@ -13,7 +13,7 @@ import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
 import { WhatsAppHealth } from "@/components/admin/WhatsAppHealth";
 import { useBroadcastOutcomes, useDeliveryCounts } from "@/hooks/useWhatsAppDelivery";
 import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type SendResult } from "@/hooks/useWhatsAppSender";
 import { fill, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
 import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
@@ -32,7 +32,8 @@ const defaultRule = (i: number): BlankRule => ({ source: i === 0 ? "first" : "fi
  * Database: choose the template, say what fills each of its blanks, tick the
  * people, check the preview, send. Admins only.
  */
-export default function WhatsApp() {
+/** Messages is the inbox (replies within 24 hours); Broadcasts sends a template to many people. */
+export default function WhatsApp({ part = "messages" }: { part?: "messages" | "broadcasts" }) {
   const { people, loading } = usePeopleDatabase();
   const templatesQ = useWhatsAppTemplates();
   const send = useSendTemplate();
@@ -165,10 +166,8 @@ export default function WhatsApp() {
         {connection.isError && <p className="text-sm text-destructive">{(connection.error as Error).message}</p>}
       </div>
 
-      <Tabs defaultValue="broadcasts">
-      <TabsList><TabsTrigger value="broadcasts">Broadcasts</TabsTrigger><TabsTrigger value="messages">Messages</TabsTrigger></TabsList>
-      <TabsContent value="messages"><WhatsAppInbox /></TabsContent>
-      <TabsContent value="broadcasts" className="space-y-6">
+      {part === "messages" && <WhatsAppInbox />}
+      {part === "broadcasts" && (<div className="space-y-6">
       {missingSettings.length > 0 && (
         <div className="border bg-muted p-4 text-sm">
           BAM’s WhatsApp connection is not ready for sending.
@@ -355,8 +354,7 @@ export default function WhatsApp() {
       </section>
 
       <History />
-      </TabsContent>
-      </Tabs>
+      </div>)}
 
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>

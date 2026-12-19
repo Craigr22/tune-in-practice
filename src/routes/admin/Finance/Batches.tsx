@@ -102,7 +102,7 @@ export default function Batches() {
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Batches</h1>
+          <h1 className="text-2xl font-bold">Class earnings</h1>
           <p className="text-sm text-muted-foreground">What each class earns against what it costs.</p>
         </div>
         <div className="flex items-center gap-2">

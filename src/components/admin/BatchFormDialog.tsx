@@ -7,9 +7,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
-import { onOrAfterDayOfWeek } from "@/lib/date";
+import { onOrAfterDayOfWeek, todayLocalIso } from "@/lib/date";
+import { AUDIENCES, LEVELS, outsideHours } from "@/lib/classes";
+
+/** Radix Select can't hold an empty value, so "not chosen" has a name. */
+const NONE = "none";
 
 const dayName = (iso: string) => {
   const d = new Date(`${iso}T00:00:00`);
@@ -36,6 +41,10 @@ type BatchRow = {
   max_students: number | null;
   semester_start: string | null;
   semester_end: string | null;
+  level?: string | null;
+  audience?: string | null;
+  open_for_booking?: boolean;
+  on_website?: boolean;
 };
 
 const blank = {
@@ -46,18 +55,25 @@ const blank = {
   start_time: "17:00",
   duration_min: "60",
   max_students: "8",
-  semester_start: new Date().toISOString().slice(0, 10),
+  semester_start: todayLocalIso(),
   semester_end: "",
+  level: NONE,
+  audience: NONE,
+  open_for_booking: true,
+  on_website: false,
 };
 
 export default function BatchFormDialog({
   open,
   onClose,
   batch,
+  instrumentId,
 }: {
   open: boolean;
   onClose: () => void;
   batch?: BatchRow | null;
+  /** For a new class: the instrument to start with. */
+  instrumentId?: string;
 }) {
   const editing = !!batch;
   const save = useSaveBatch();
@@ -99,10 +115,14 @@ export default function BatchFormDialog({
               start_time: (batch.start_time || "17:00:00").slice(0, 5),
               duration_min: String(batch.duration_min ?? 60),
               max_students: String(batch.max_students ?? 8),
-              semester_start: batch.semester_start ?? new Date().toISOString().slice(0, 10),
+              semester_start: batch.semester_start ?? todayLocalIso(),
               semester_end: batch.semester_end ?? "",
+              level: batch.level ?? NONE,
+              audience: batch.audience ?? NONE,
+              open_for_booking: batch.open_for_booking ?? true,
+              on_website: batch.on_website ?? false,
             }
-          : blank,
+          : { ...blank, semester_start: todayLocalIso(), instrument_id: instrumentId ?? "" },
       );
     }
   } else if (syncKey.current !== null) {
@@ -135,12 +155,12 @@ export default function BatchFormDialog({
   const snapped = firstClass !== form.semester_start;
 
   const submit = async () => {
-    if (!form.teacher_id || !form.instrument_id || !form.location_id) {
-      return toast.error("Teacher, instrument, and location are required");
+    if (!form.instrument_id || !form.location_id) {
+      return toast.error("Instrument and room are required");
     }
     const payload: BatchInput & { id?: string } = {
       id: batch?.id,
-      teacher_id: form.teacher_id,
+      teacher_id: form.teacher_id || null,
       instrument_id: form.instrument_id,
       location_id: form.location_id,
       day_of_week: Number(form.day_of_week),
@@ -149,6 +169,17 @@ export default function BatchFormDialog({
       max_students: Number(form.max_students || 0),
       semester_start: firstClass,
       semester_end: form.semester_end || null,
+      ...(!batch || ("on_website" in batch && form.on_website !== batch.on_website) ? { on_website: form.on_website } : {}),
+      ...(batch && "audience" in batch ? { audience: form.audience === NONE ? null : form.audience } : {}),
+      // A class loaded without these (before the database update) keeps
+      // whatever it has, rather than being reset.
+      ...(!batch || "open_for_booking" in batch
+        ? {
+            level: form.level === NONE ? null : form.level,
+            audience: form.audience === NONE ? null : form.audience,
+            open_for_booking: form.open_for_booking,
+          }
+        : {}),
     };
     try {
       await save.mutateAsync(payload);
@@ -168,9 +199,10 @@ export default function BatchFormDialog({
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
             <Label>Teacher</Label>
-            <Select value={form.teacher_id} onValueChange={(v) => setForm({ ...form, teacher_id: v })}>
+            <Select value={form.teacher_id || NONE} onValueChange={(v) => setForm({ ...form, teacher_id: v === NONE ? "" : v })}>
               <SelectTrigger><SelectValue placeholder="Select teacher" /></SelectTrigger>
               <SelectContent>
+                <SelectItem value={NONE}>No teacher yet</SelectItem>
                 {teachers.map((t: any) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -185,7 +217,7 @@ export default function BatchFormDialog({
             </Select>
           </div>
           <div>
-            <Label>Location</Label>
+            <Label>Room</Label>
             <Select value={form.location_id} onValueChange={(v) => setForm({ ...form, location_id: v })}>
               <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
               <SelectContent>
@@ -232,7 +264,45 @@ export default function BatchFormDialog({
             <Label>End date (optional)</Label>
             <Input type="date" value={form.semester_end} onChange={(e) => setForm({ ...form, semester_end: e.target.value })} />
           </div>
+          <div>
+            <Label>Level</Label>
+            <Select value={form.level} onValueChange={(v) => setForm({ ...form, level: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Not set</SelectItem>
+                {LEVELS.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <Label>Who it's for</Label>
+            <Select value={form.audience} onValueChange={(v) => setForm({ ...form, audience: v })}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Anyone</SelectItem>
+                {AUDIENCES.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          {(!batch || "on_website" in batch) && <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
+            <span>Show on website<span className="block text-xs text-muted-foreground">Publish in the public weekly timetable for violin, guitar or ukulele.</span></span>
+            <Switch checked={form.on_website} onCheckedChange={v=>setForm({...form,on_website:v})} />
+          </label>}
+          <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
+            <span>
+              <span className="font-medium">Taking new students</span>
+              <span className="block text-xs text-muted-foreground">Turn off to stop new online joiners. Students already in it stay.</span>
+            </span>
+            <Switch checked={form.open_for_booking} onCheckedChange={(v) => setForm({ ...form, open_for_booking: v })} />
+          </label>
         </div>
+
+        {outsideHours(form.start_time, Number(form.duration_min || 60)) && (
+          <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div>This runs outside BAM's hours (7 am to 10 pm). Check the time is right, including am or pm.</div>
+          </div>
+        )}
 
         {clashes.length > 0 && (
           <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700">

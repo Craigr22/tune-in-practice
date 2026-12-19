@@ -10,7 +10,7 @@ import { useAddEnquiry } from "@/hooks/usePeopleDatabase";
 /** Someone calls or walks in asking about lessons. */
 export default function AddEnquiryDialog() {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: "", phone: "", course: "", category: "", age: "", notes: "" });
+  const [f, setF] = useState({ name: "", phone: "", course: "", category: "", age: "", notes: "", source: "" });
   const add = useAddEnquiry();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -24,11 +24,11 @@ export default function AddEnquiryDialog() {
         course: f.course || null,
         category: f.category || null,
         kid_age: f.category === "Kid" && Number(f.age) > 0 ? Number(f.age) : null,
-        source: "Added by hand",
+        source: f.source.trim() || "Added by hand",
         notes: f.notes.trim() || null,
       });
       toast.success(`${f.name.trim()} added`);
-      setF({ name: "", phone: "", course: "", category: "", age: "", notes: "" });
+      setF({ name: "", phone: "", course: "", category: "", age: "", notes: "", source: "" });
       setOpen(false);
     } catch (e: any) {
       toast.error(e?.message ?? "Couldn't add them");
@@ -57,6 +57,7 @@ export default function AddEnquiryDialog() {
             </select>
           </div>
           {f.category === "Kid" && <Input placeholder="Child's age" inputMode="decimal" value={f.age} onChange={set("age")} />}
+          <Input aria-label="Enquiry source or campaign" placeholder="Source or campaign, e.g. Instagram – January" value={f.source} onChange={set("source")} />
           <Input placeholder="Notes (optional)" value={f.notes} onChange={set("notes")} />
           <div className="flex justify-end">
             <Button onClick={save} disabled={add.isPending}>{add.isPending ? "Adding…" : "Add"}</Button>

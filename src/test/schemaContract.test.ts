@@ -87,13 +87,14 @@ const RPCS: Record<string, Record<string, unknown>> = {
   get_batch_shift_weeks: { _batch_id: ZERO },
   get_student_last_seen: { _student_id: ZERO },
   mark_app_open: {},
+  book_trial: { _trial_id: ZERO, _name: "", _phone: "", _source: "phone", _category: null, _kid_age: null, _notes: null },
 };
 
 /** Columns whose absence has broken a page before. */
 const COLUMNS: Record<string, string[]> = {
   course_videos: ["kind", "sort_order", "song_id", "description", "storage_path"],
   course_plan_days: ["video_ids", "video_notes", "tier", "focus_song_id"],
-  batches: ["semester_start", "day_of_week", "code"],
+  batches: ["semester_start", "day_of_week", "code", "level", "audience", "open_for_booking"],
   weekly_plan_sessions: ["completed_at", "warmup_completed", "scheduled_date"],
   user_profiles: ["last_seen_at"],
   batch_plan_shifts: ["weeks", "reason"],

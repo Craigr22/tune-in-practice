@@ -226,8 +226,8 @@ function TeacherDetail({ teacher, onClose, onEdit, instrumentsMap }: { teacher: 
 
           <section>
             <div className="flex items-center justify-between mb-2">
-              <h3 className="font-semibold">Batches</h3>
-              <Button asChild size="sm" variant="ghost"><Link to="/admin/schedule">View schedule</Link></Button>
+              <h3 className="font-semibold">Classes</h3>
+              <Button asChild size="sm" variant="ghost"><Link to="/admin/schedule/classes">All classes</Link></Button>
             </div>
             <div className="border rounded-md divide-y">
               {(data?.batches ?? []).map((b: any) => (
@@ -352,7 +352,7 @@ export default function AdminTeachers() {
     <section className="p-6 max-w-6xl mx-auto">
       <header className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">My Teachers</h1>
+          <h1 className="text-2xl font-semibold">Teachers</h1>
           <p className="text-sm text-muted-foreground">{counts.all} total · {counts.active} active</p>
         </div>
         <div className="flex gap-2">

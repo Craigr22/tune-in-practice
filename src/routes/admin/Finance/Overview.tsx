@@ -95,7 +95,7 @@ export default function Overview() {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      <h1 className="text-2xl font-bold">Finance · Overview</h1>
+      <h1 className="text-2xl font-bold">Finance overview</h1>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <KPI label={`Collected · ${monthName}`} value={formatINR(view?.collected ?? 0)} hint="Cash that arrived" />

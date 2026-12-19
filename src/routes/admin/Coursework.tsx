@@ -180,7 +180,7 @@ export default function AdminCoursework() {
 
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-4">
-      <h1 className="text-2xl font-semibold">Course work</h1>
+      <h1 className="text-2xl font-semibold">Academics</h1>
 
       <div className="flex rounded-md border overflow-hidden w-fit">
         {INSTRUMENTS.map((i) => (
