@@ -87,9 +87,10 @@ SELECT is(
   'a student cannot read another student record'
 );
 
-SELECT throws_ok(
-  $$ UPDATE public.batches SET day_of_week = 3 WHERE id = 'cccccccc-0000-0000-0000-00000000000a' $$,
-  NULL,
+-- Row security doesn't raise here: with no student UPDATE policy the row is
+-- simply invisible to the update, so nothing changes.
+SELECT is_empty(
+  $$ UPDATE public.batches SET day_of_week = 3 WHERE id = 'cccccccc-0000-0000-0000-00000000000a' RETURNING id $$,
   'a student cannot change their class'
 );
 
