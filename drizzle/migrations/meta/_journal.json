@@ -71,6 +71,13 @@
       "when": 1796061425273,
       "tag": "0009_whatsapp_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797680822336,
+      "tag": "0010_website_booking",
+      "breakpoints": true
     }
   ]
 }
