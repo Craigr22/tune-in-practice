@@ -92,6 +92,13 @@
       "when": 1797686228870,
       "tag": "0012_admin_classes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797756081253,
+      "tag": "0013_whatsapp_pictures_private",
+      "breakpoints": true
     }
   ]
 }

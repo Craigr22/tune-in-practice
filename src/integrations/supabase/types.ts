@@ -1691,6 +1691,7 @@ export type Database = {
           failed: number
           id: string
           language: string
+          picture_path: string | null
           preview: string | null
           sent: number
           template_name: string
@@ -1703,6 +1704,7 @@ export type Database = {
           failed?: number
           id?: string
           language: string
+          picture_path?: string | null
           preview?: string | null
           sent?: number
           template_name: string
@@ -1714,6 +1716,7 @@ export type Database = {
           failed?: number
           id?: string
           language?: string
+          picture_path?: string | null
           preview?: string | null
           sent?: number
           template_name?: string
@@ -1793,6 +1796,7 @@ export type Database = {
           kind: string
           phone_key: string | null
           phone_number_id: string
+          picture_path: string | null
           raw: Json | null
           sent_at: string
           source: string
@@ -1808,6 +1812,7 @@ export type Database = {
           kind?: string
           phone_key?: never
           phone_number_id: string
+          picture_path?: string | null
           raw?: Json | null
           sent_at: string
           source?: string
@@ -1822,6 +1827,7 @@ export type Database = {
           kind?: string
           phone_key?: never
           phone_number_id?: string
+          picture_path?: string | null
           raw?: Json | null
           sent_at?: string
           source?: string
