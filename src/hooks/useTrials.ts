@@ -18,15 +18,17 @@ const SELECT =
   "*, instruments(name), locations(name), teachers(name), trial_bookings(id, created_at, name, phone, category, kid_age, source, status, notes), website_bookings(id, created_at, student_name, phone, student_age, status, razorpay_payment_id)";
 
 /** Trial classes from today on, or the past ones, newest first; null before the database update. */
-export function useTrialClasses(past = false, enabled = true) {
+export function useTrialClasses(past = false, enabled = true, range?: { start:string; end:string }) {
   return useQuery({
-    queryKey: ["trial-classes", past, indiaNow().slice(0,10)],
+    queryKey: ["trial-classes", past, indiaNow().slice(0,10), range],
     refetchInterval: past ? false : 60000,
     enabled,
     queryFn: async (): Promise<TrialClass[] | null> => {
       const today = trialInstant(indiaNow().slice(0, 10), "00:00");
       let q = (supabase as any).from("trial_classes").select(SELECT);
-      q = past
+      q = range
+        ? q.gte("starts_at", trialInstant(range.start,"00:00")).lte("starts_at", range.end + "T23:59:59.999999+05:30").order("starts_at")
+        : past
         ? q.lt("starts_at", today).order("starts_at", { ascending: false }).limit(60)
         : q.gte("starts_at", today).order("starts_at");
       const { data, error } = await q;

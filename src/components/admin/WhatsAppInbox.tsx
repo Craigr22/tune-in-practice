@@ -20,11 +20,11 @@ function SentPicture({ path }: { path: string }) {
   return <img src={link} alt="Picture sent with this message" className="mb-2 max-h-48 w-auto rounded" />;
 }
 
-export function WhatsAppInbox() {
+export function WhatsAppInbox({ focusPhone = "" }: { focusPhone?: string } = {}) {
   const inbox = useWhatsAppInbox();
   const [params, setParams] = useSearchParams();
   const waiting = params.has("waiting");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(focusPhone);
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState("");
   const messages = useWhatsAppMessages(phone);
@@ -60,8 +60,8 @@ export function WhatsAppInbox() {
       <p className="text-sm text-muted-foreground">Nothing has come in from WhatsApp yet, so replies people send won't show here. Messages sent from the portal appear below.</p>
     )}
     {inbox.isError && <p className="text-destructive">{(inbox.error as Error).message}</p>}
-    <div className="grid grid-cols-1 md:grid-cols-[18rem_1fr] border rounded-lg min-h-[32rem]">
-      <aside className="border-b md:border-b-0 md:border-r p-3 space-y-3 min-w-0">
+    <div className={focusPhone ? "min-w-0" : "grid grid-cols-1 md:grid-cols-[18rem_1fr] border rounded-lg min-h-[32rem]"}>
+      {!focusPhone && <aside className="border-b md:border-b-0 md:border-r p-3 space-y-3 min-w-0">
         <Button variant={waiting ? "default" : "outline"} size="sm" aria-pressed={waiting} onClick={()=>setParams(waiting ? {} : {waiting:"1"})}>Awaiting reply</Button>
         <Input aria-label="Search conversations" placeholder="Search name or phone" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div className="max-h-96 overflow-y-auto space-y-1">
@@ -69,7 +69,7 @@ export function WhatsAppInbox() {
             <span className="min-w-0 block"><span className="block truncate">{m.contact_name || m.contact_phone}</span><span className="block truncate text-xs text-muted-foreground">{m.body || `[${m.kind}]`}</span></span>
           </Button>)}
         </div>
-      </aside>
+      </aside>}
       <div className="p-4 flex flex-col min-w-0">
         {!phone ? <p className="text-muted-foreground m-auto">Select a conversation</p> : <>
           <div className="flex flex-wrap gap-3 items-center pb-3 border-b"><h3 className="font-semibold">{phone}</h3>

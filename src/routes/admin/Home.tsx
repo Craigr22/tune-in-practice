@@ -13,7 +13,11 @@ import { clock, indiaNow, placesTaken } from "@/lib/classes";
 import { waitingPhones } from "@/lib/adminWork";
 import { formatINR } from "@/lib/finance";
 import AddEnquiryDialog from "@/components/admin/database/AddEnquiryDialog";
-import RecordPaymentDialog from "@/components/admin/finance/RecordPaymentDialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
+import PersonPanel from "@/components/admin/database/PersonPanel";
+import { renewalPayment } from "@/lib/renewalPayment";
+import RecordPaymentDialog, { type PaymentPrefill } from "@/components/admin/finance/RecordPaymentDialog";
 
 
 export default function Home() {
@@ -28,7 +32,9 @@ export default function Home() {
   const inbox = useWhatsAppInbox();
   const finance = useFinanceDataset();
   const trials = useTrialClasses();
-  const [payment, setPayment] = useState(false);
+  const [payment, setPayment] = useState<PaymentPrefill | null>(null);
+  const [personKey, setPersonKey] = useState("");
+  const [chat, setChat] = useState("");
   const [search, setSearch] = useState("");
   const sessions = useQuery({
     queryKey: ["admin-sessions", "home", today],
@@ -44,14 +50,14 @@ export default function Home() {
     queryKey: ["website", "issues"],
     refetchInterval: 60000,
     queryFn: async () => {
-      const {count, error} = await (supabase as any).from("website_bookings").select("id", {count:"exact",head:true})
-        .eq("status","error").not("razorpay_payment_id","is",null);
+      const {data, count, error} = await (supabase as any).from("website_bookings").select("id,student_name,amount", {count:"exact"})
+        .eq("status","error").not("razorpay_payment_id","is",null).order("created_at",{ascending:true}).limit(2);
       if (error) throw error;
-      return count as number;
+      return { count, rows: data as {id:string; student_name:string; amount:number}[] };
     },
   });
   const data = finance.data;
-  const renewals = data ? computeRenewals({...data,today}).filter(row => row.status !== "ok").length : undefined;
+  const renewals = data ? computeRenewals({...data,today}).filter(row => row.status !== "ok") : undefined;
   const collected = data?.payments.filter(p => p.paidOn?.startsWith(month) && p.paidOn <= today && p.status === "paid").reduce((sum,p) => sum+p.amount,0);
   const known = !people.loading && !people.error && people.ready;
   const followUps = people.people.filter(p => isDue(p,today));
@@ -66,12 +72,33 @@ export default function Home() {
       detail:[t.locations?.name,placesTaken(t.trial_bookings)+" of "+t.places+" places taken"].filter(Boolean).join(" · "),
     })),
   ].sort((a,b)=>a.time.localeCompare(b.time));
-  const tasks: [LucideIcon,string,number | undefined,string,string][] = [
-    [MessageCircle,"WhatsApp replies",inbox.data && waitingPhones(inbox.data).size,"/admin/whatsapp?waiting=1","green"],
-    [UserPlus,"New enquiries",known ? people.people.filter(p=>p.kind==="enquiry" && p.status==="new").length : undefined,"/admin/people?view=new","blue"],
-    [ClipboardList,"Follow-ups due",known ? followUps.length : undefined,"/admin/people?view=due","gold"],
-    [Wallet,"Renewals to review",renewals,"/admin/finance/renewals","violet"],
-    [CreditCard,"Payments needing help",issues.data,"/admin/schedule/bookings?issues=1","rose"],
+  const waiting = waitingPhones(inbox.data ?? []);
+  const chats = new Map<string, NonNullable<typeof inbox.data>[number]>();
+  for (const m of inbox.data ?? []) {
+    if (m.contact_phone && waiting.has(m.contact_phone) && !chats.has(m.contact_phone)) chats.set(m.contact_phone, m);
+  }
+  const enquiries = people.people.filter(p => p.kind === "enquiry" && p.status === "new" && !isDue(p,today))
+    .sort((a,b) => (b.enquiry?.created_at ?? "").localeCompare(a.enquiry?.created_at ?? ""));
+  type Task = { id:string; name:string; detail:string; action:string; run?:()=>void };
+  const contacts = (list: typeof followUps) => list.slice(0,2).map(p => ({
+    id:p.key, name:p.name, detail:[p.what, p.followUpOn].filter(Boolean).join(" · ") || p.phone || "Enquiry",
+    action:"Contact", run:()=>setPersonKey(p.key),
+  }));
+  const tasks: [LucideIcon,string,number | undefined,string,string,Task[]][] = [
+    [CreditCard,"Payments needing help",issues.data?.count,"/admin/schedule/bookings?issues=1","rose",
+      (issues.data?.rows ?? []).map(b => ({id:b.id, name:b.student_name, detail:formatINR(b.amount), action:"Review"}))],
+    [MessageCircle,"WhatsApp replies",inbox.data && chats.size,"/admin/whatsapp?waiting=1","green",
+      Array.from(chats).reverse().slice(0,2).map(([phone,m]) => ({
+        id:phone, name:m.contact_name || phone, detail:m.body || m.kind, action:"Reply", run:()=>setChat(phone),
+      }))],
+    [ClipboardList,"Follow-ups due",known ? followUps.length : undefined,"/admin/people?view=due","gold",
+      contacts(followUps.sort((a,b)=>(a.followUpOn ?? "").localeCompare(b.followUpOn ?? "")))],
+    [UserPlus,"New enquiries",known ? enquiries.length : undefined,"/admin/people?view=new","blue",contacts(enquiries)],
+    [Wallet,"Renewals to review",renewals?.length,"/admin/finance/renewals","violet",
+      (renewals ?? []).slice(0,2).map(r => ({
+        id:r.student.id, name:r.student.name, detail:r.status === "expired" ? "Expired" : r.status === "due" ? "Due soon" : "No payment recorded",
+        action:"Record fee", run:()=>setPayment(renewalPayment(r,today)),
+      }))],
   ];
   const date = new Date(today+"T12:00:00+05:30").toLocaleDateString("en-GB",{timeZone:"Asia/Kolkata",weekday:"long",day:"numeric",month:"long"});
   return <div className="bam-home"><div className="desk">
@@ -85,16 +112,25 @@ export default function Home() {
     <div className="desk-tools">
       <Link to="/admin/schedule/trials"><Music2/>Book a trial</Link>
       <Link to="/admin/people?view=enrol"><GraduationCap/>Enrol student</Link>
-      <button onClick={()=>setPayment(true)}><CreditCard/>Record payment</button>
+      <button onClick={()=>setPayment({})}><CreditCard/>Record payment</button>
       <Link to="/admin/finance/expenses?add=1"><Receipt/>Add expense</Link>
     </div>
     <div className="desk-grid">
       <section className="desk-card">
         <h2>Needs attention</h2>
-        {tasks.map(([Icon,title,count,to,color])=><Link className="desk-task" key={to} to={to}>
-          <span className={"task-icon "+color}><Icon size={18}/></span>
-          <span>{title}</span><strong>{count ?? "—"}</strong><ChevronRight size={16}/>
-        </Link>)}
+        {tasks.every(([, ,count]) => count === 0) && <p>You're all caught up.</p>}
+        {tasks.filter(([, ,count]) => count !== 0).map(([Icon,title,count,to,color,rows])=><div key={to}>
+          <Link className="desk-task" to={to}>
+            <span className={"task-icon "+color}><Icon size={18}/></span>
+            <span>{title}</span><strong>{count ?? "—"}</strong><ChevronRight size={16}/>
+          </Link>
+          {rows.map(row => <div key={row.id} className="flex items-center justify-between gap-2 px-3 sm:px-6 pb-3 text-sm">
+            <div className="min-w-0"><div className="truncate font-medium">{row.name}</div>
+              <div className="truncate text-xs text-slate-500">{row.detail}</div></div>
+            {row.run ? <button className="shrink-0 rounded-lg bg-sky-50 px-3 py-2 font-medium text-sky-800" onClick={row.run}>{row.action}</button>
+              : <Link className="text-sky-800" to={to + "&booking=" + encodeURIComponent(row.id)}>{row.action}</Link>}
+          </div>)}
+        </div>)}
         {(inbox.error || issues.error || finance.error || people.error || !people.ready) && <p role="alert">Some counts are unavailable. Open the list to check.</p>}
       </section>
       <section className="desk-card">
@@ -102,7 +138,7 @@ export default function Home() {
         {sessions.isLoading || trials.isLoading ? <p>Loading schedule…</p> : <>
           {(sessions.error || trials.error || trials.data === null) && <p role="alert">Part of the schedule is unavailable.</p>}
           {!agenda.length && !sessions.error && !trials.error && trials.data != null && <p>No lessons scheduled today.</p>}
-          <div className="desk-agenda">{agenda.map(item=><Link key={item.id} to={item.trial?"/admin/schedule/trials":"/admin/schedule"} className="desk-lesson">
+          <div className="desk-agenda">{agenda.map(item=><Link key={item.id} to="/admin/schedule" state={item.trial ? {trial:item.id} : {session:item.id}} className="desk-lesson">
             <time>{clock(item.time)}</time><div className={item.trial?"is-trial":""}><strong>{item.name}</strong><small>{item.detail}</small></div>
             <span>{item.trial?"Trial":item.done?"Completed":"Class"}</span>
           </Link>)}</div>
@@ -124,6 +160,13 @@ export default function Home() {
         <Link to="/admin/people" state={{search}}>Search all contacts <ArrowRight size={14}/></Link>
       </div>}
     </form>
-    <RecordPaymentDialog open={payment} onClose={()=>setPayment(false)} />
+    <RecordPaymentDialog open={!!payment} prefill={payment ?? undefined} onClose={()=>setPayment(null)} />
+    <PersonPanel key={personKey} person={people.people.find(p=>p.key === personKey) ?? null} onClose={()=>setPersonKey("")} />
+    <Dialog open={!!chat} onOpenChange={open=>{if (!open) setChat("");}}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogTitle>WhatsApp reply</DialogTitle>
+        {chat && <WhatsAppInbox key={chat} focusPhone={chat} />}
+      </DialogContent>
+    </Dialog>
   </div></div>;
 }

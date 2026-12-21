@@ -1,3 +1,4 @@
+import { renewalPayment } from "@/lib/renewalPayment";
 import { useMemo, useState } from "react";
 import { useFinanceDataset } from "@/hooks/useFinanceDataset";
 import { computeRenewals, DUE_WITHIN_DAYS, type RenewalRow, type RenewalStatus } from "@/lib/financeModel";
@@ -52,14 +53,7 @@ export default function Renewals() {
   if (error) return <div className="p-6 text-red-600">Couldn't load renewals: {(error as Error).message}</div>;
 
   const renew = (r: RenewalRow) =>
-    setPrefill({
-      studentId: r.student.id,
-      batchId: r.batchId,
-      amount: r.student.feeAmount,
-      // An expired pack renews from today, not from a date already gone.
-      periodStart: r.status === "expired" ? today : r.nextPeriod.start,
-      periodEnd: r.status === "expired" ? undefined : r.nextPeriod.end,
-    });
+    setPrefill(renewalPayment(r, today));
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">

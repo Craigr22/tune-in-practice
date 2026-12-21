@@ -206,6 +206,7 @@ describe("classes page", () => {
     st.trials = null;
     renderAt();
     expect(screen.getByText(/Trial classes need this update's database changes/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Add trial classes/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText("Add batch"));
+    expect((screen.getByRole("button", { name: "Trial class" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
