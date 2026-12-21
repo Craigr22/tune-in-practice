@@ -2,7 +2,8 @@
 //
 // Joining a class makes the student, their place, the payment and their
 // login. A trial class makes no student: the seat is kept and the person is
-// filed as an enquiry on a trial, for whoever follows up.
+// filed as an enquiry on a trial, for whoever follows up. Either way the
+// family and staff are then told (see bookingNotify.ts).
 //
 // Shared by the confirmation the website sends straight after payment and by
 // Razorpay's own webhook, so that someone whose browser closes mid-payment
@@ -10,6 +11,11 @@
 // finds it done.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { indiaWhen } from "./bookingMessages.ts";
+import { tellPeople } from "./bookingNotify.ts";
+import { holdEnds, takesPlace } from "./places.ts";
+
+export { indiaWhen };
 
 export const STUDENT_EMAIL_DOMAIN = "students.bam.invalid";
 const CYCLE_MONTHS: Record<string, number> = { monthly: 1, quarterly: 3, semester: 6 };
@@ -42,18 +48,6 @@ export function paymentsSetUp() {
     ready: !!Deno.env.get("RAZORPAY_KEY_ID") && !!Deno.env.get("RAZORPAY_KEY_SECRET"),
     webhook: !!Deno.env.get("RAZORPAY_WEBHOOK_SECRET"),
   };
-}
-
-/** "Sun, 21 Dec, 10:00 am", in India time. */
-export function indiaWhen(iso: string): string {
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: "Asia/Kolkata",
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
 }
 
 /** Hex HMAC-SHA256, as Razorpay signs with. */
@@ -117,13 +111,49 @@ export interface Finalised {
 }
 
 /**
- * Settle a paid booking: for joining, make the student, their enrolment, the
- * payment and their login; for a trial, keep the seat and file the enquiry.
+ * Settle a paid booking, then tell the family and staff about it.
  *
  * Safe to call twice for the same booking: only the call that moves the
- * booking from pending to processing does anything.
+ * booking from pending to processing does anything, or tells anyone.
  */
 export async function finalise(db: SupabaseClient, bookingId: string, paymentId: string): Promise<Finalised> {
+  const { result, settledNow } = await settle(db, bookingId, paymentId);
+  if (settledNow) await tellPeople(db, bookingId);
+  return result;
+}
+
+/** Whether there's still room for a booking that was paid after its hold ran out. */
+async function stillRoom(db: SupabaseClient, b: any): Promise<boolean> {
+  const trial = b.kind === "trial";
+  const { data: cls, error } = trial
+    ? await db.from("trial_classes").select("places").eq("id", b.trial_class_id).single()
+    : await db.from("batches").select("max_students").eq("id", b.batch_id).single();
+  if (error) throw error;
+  const size = Number((trial ? (cls as any).places : (cls as any).max_students) ?? 0);
+  if (!trial && size <= 0) return true; // no size limit
+
+  const { data: others, error: oErr } = await db
+    .from("website_bookings")
+    .select("status, created_at, razorpay_payment_id")
+    .eq(trial ? "trial_class_id" : "batch_id", trial ? b.trial_class_id : b.batch_id)
+    .neq("id", b.id);
+  if (oErr) throw oErr;
+  const { count, error: cErr } = trial
+    ? await db.from("trial_bookings").select("id", { count: "exact", head: true }).eq("trial_id", b.trial_class_id).neq("status", "cancelled")
+    : await db.from("enrollments").select("id", { count: "exact", head: true }).eq("batch_id", b.batch_id).eq("status", "active");
+  if (cErr) throw cErr;
+  return (count ?? 0) + (others ?? []).filter((o: any) => takesPlace(b.kind, o)).length < size;
+}
+
+/**
+ * For joining, make the student, their enrolment, the payment and their
+ * login; for a trial, keep the seat and file the enquiry.
+ */
+async function settle(
+  db: SupabaseClient,
+  bookingId: string,
+  paymentId: string,
+): Promise<{ result: Finalised; settledNow: boolean }> {
   const { data: claimed } = await db
     .from("website_bookings")
     .update({ status: "processing", razorpay_payment_id: paymentId })
@@ -135,23 +165,44 @@ export async function finalise(db: SupabaseClient, bookingId: string, paymentId:
   if (!claimed) {
     const { data: b } = await db.from("website_bookings").select("status, kind, username, batch_id").eq("id", bookingId).maybeSingle();
     return {
-      status: (b?.status as Finalised["status"]) ?? "error",
-      kind: b?.kind,
-      username: b?.username,
-      batchId: b?.batch_id,
+      settledNow: false,
+      result: {
+        status: (b?.status as Finalised["status"]) ?? "error",
+        kind: b?.kind,
+        username: b?.username,
+        batchId: b?.batch_id,
+      },
     };
   }
 
   const b = claimed as any;
+
+  // The place was only held for a while. Paid later than that, it may have
+  // gone to someone else, and only staff can decide what to do about it.
+  if (holdEnds(b) <= Date.now()) {
+    const room = await stillRoom(db, b).catch((e) => {
+      console.error("Couldn't check for a place; carrying on with the booking:", e);
+      return true;
+    });
+    if (!room) {
+      await db.from("website_bookings").update({
+        status: "error",
+        notes: "Paid after the 15-minute hold ran out, and the class had filled up by then, so no place was given. " +
+          "Offer them another class, or refund the payment in Razorpay.",
+      }).eq("id", bookingId);
+      return { settledNow: true, result: { status: "error", kind: b.kind } };
+    }
+  }
+
   if (b.kind === "trial") {
     try {
-      return await finaliseTrial(db, b);
+      return { settledNow: true, result: await finaliseTrial(db, b) };
     } catch (e) {
       await db.from("website_bookings").update({
         status: "error",
         notes: `Paid for a trial, but recording it failed: ${e instanceof Error ? e.message : String(e)}`,
       }).eq("id", bookingId);
-      return { status: "error", kind: "trial" };
+      return { settledNow: true, result: { status: "error", kind: "trial" } };
     }
   }
 
@@ -243,7 +294,7 @@ export async function finalise(db: SupabaseClient, bookingId: string, paymentId:
       initial_password: password,
     }).eq("id", bookingId);
 
-    return { status: "paid", kind: "join", username, password, batchId: b.batch_id };
+    return { settledNow: true, result: { status: "paid", kind: "join", username, password, batchId: b.batch_id } };
   } catch (e) {
     // The money has been taken, so this must not vanish: it stays on the
     // booking for an admin to finish by hand.
@@ -251,7 +302,7 @@ export async function finalise(db: SupabaseClient, bookingId: string, paymentId:
       status: "error",
       notes: `Paid, but setting up the student failed: ${e instanceof Error ? e.message : String(e)}`,
     }).eq("id", bookingId);
-    return { status: "error", kind: "join" };
+    return { settledNow: true, result: { status: "error", kind: "join" } };
   }
 }
 
