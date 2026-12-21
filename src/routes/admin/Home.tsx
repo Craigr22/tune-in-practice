@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CalendarDays, ChevronRight, ClipboardList, CreditCard, MessageCircle, Receipt, Search, UserPlus, Users, Wallet, Music2, GraduationCap, type LucideIcon } from "lucide-react";
+import { ArrowRight, CalendarCheck, CalendarDays, ChevronRight, ClipboardList, CreditCard, MessageCircle, Receipt, Search, UserPlus, Users, Wallet, Music2, GraduationCap, type LucideIcon } from "lucide-react";
 import { usePeopleDatabase } from "@/hooks/usePeopleDatabase";
 import { useWhatsAppInbox } from "@/hooks/useWhatsApp";
 import { useFinanceDataset } from "@/hooks/useFinanceDataset";
@@ -9,7 +9,7 @@ import { useTrialClasses } from "@/hooks/useTrials";
 import { supabase } from "@/lib/db";
 import { isDue } from "@/lib/people";
 import { computeRenewals } from "@/lib/financeModel";
-import { clock, indiaNow, placesTaken } from "@/lib/classes";
+import { clock, indiaNow, longDate, placesTaken, trialLocal } from "@/lib/classes";
 import { waitingPhones } from "@/lib/adminWork";
 import { formatINR } from "@/lib/finance";
 import AddEnquiryDialog from "@/components/admin/database/AddEnquiryDialog";
@@ -56,6 +56,19 @@ export default function Home() {
       return { count, rows: data as {id:string; student_name:string; amount:number}[] };
     },
   });
+  // Paid for online since yesterday, so staff hear of someone before they turn up.
+  const fresh = useQuery({
+    queryKey: ["website", "new", today],
+    refetchInterval: 60000,
+    queryFn: async () => {
+      const since = new Date(Date.parse(today+"T00:00:00+05:30") - 86_400_000).toISOString();
+      const {data, count, error} = await (supabase as any).from("website_bookings")
+        .select("id,student_name,batches(instruments(name)),trial_classes(starts_at,instruments(name))", {count:"exact"})
+        .eq("status","paid").gte("paid_at",since).order("paid_at",{ascending:false}).limit(2);
+      if (error) throw error;
+      return { count, rows: data as {id:string; student_name:string; batches:any; trial_classes:any}[] };
+    },
+  });
   const data = finance.data;
   const renewals = data ? computeRenewals({...data,today}).filter(row => row.status !== "ok") : undefined;
   const collected = data?.payments.filter(p => p.paidOn?.startsWith(month) && p.paidOn <= today && p.status === "paid").reduce((sum,p) => sum+p.amount,0);
@@ -87,6 +100,11 @@ export default function Home() {
   const tasks: [LucideIcon,string,number | undefined,string,string,Task[]][] = [
     [CreditCard,"Payments needing help",issues.data?.count,"/admin/schedule/bookings?issues=1","rose",
       (issues.data?.rows ?? []).map(b => ({id:b.id, name:b.student_name, detail:formatINR(b.amount), action:"Review"}))],
+    [CalendarCheck,"New online bookings",fresh.data?.count,"/admin/schedule/bookings?new=1","blue",
+      (fresh.data?.rows ?? []).map(b => ({id:b.id, name:b.student_name, action:"View",
+        detail:b.trial_classes
+          ? `${b.trial_classes.instruments?.name} trial · ${longDate(trialLocal(b.trial_classes.starts_at).on_date)}`
+          : `${b.batches?.instruments?.name ?? "Music"} batch`}))],
     [MessageCircle,"WhatsApp replies",inbox.data && chats.size,"/admin/whatsapp?waiting=1","green",
       Array.from(chats).reverse().slice(0,2).map(([phone,m]) => ({
         id:phone, name:m.contact_name || phone, detail:m.body || m.kind, action:"Reply", run:()=>setChat(phone),
@@ -131,7 +149,7 @@ export default function Home() {
               : <Link className="text-sky-800" to={to + "&booking=" + encodeURIComponent(row.id)}>{row.action}</Link>}
           </div>)}
         </div>)}
-        {(inbox.error || issues.error || finance.error || people.error || !people.ready) && <p role="alert">Some counts are unavailable. Open the list to check.</p>}
+        {(inbox.error || issues.error || fresh.error || finance.error || people.error || !people.ready) && <p role="alert">Some counts are unavailable. Open the list to check.</p>}
       </section>
       <section className="desk-card">
         <h2>Today’s schedule <Link to="/admin/schedule">Calendar <ArrowRight size={15}/></Link></h2>

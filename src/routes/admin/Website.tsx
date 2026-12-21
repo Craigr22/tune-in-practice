@@ -287,7 +287,7 @@ function bookingStatus(b: any): { text: string; tone: string } {
 
 function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolean }) {
   const [params] = useSearchParams();
-  const focus = issues ? params.get("booking") : null;
+  const focus = params.get("booking");
   const trials = useTrialClasses(false, !issues);
   const staff = issues ? [] : (trials.data ?? []).flatMap(t =>
     (t.trial_bookings ?? []).filter(b => !b.website).map(b => ({
@@ -299,7 +299,7 @@ function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolea
   return (
     <Section
       title={issues ? "Payments needing help" : "Recent bookings"}
-      intro={issues ? "Payment received but booking setup failed. Verify the payment before contacting the family." : "Latest 50 website attempts and staff bookings for trials from today onwards."}
+      intro={issues ? "Payment received, but the booking couldn't be finished; the note on each says why. Check the payment before contacting the family." : "Latest 50 website attempts and staff bookings for trials from today onwards."}
     >
       {!issues && <>
         <Link className="inline-block text-sm text-sky-800 underline" to="/admin/schedule/trials">Manage trial bookings and attendance</Link>

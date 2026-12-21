@@ -11,45 +11,15 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { serviceClient } from "../_shared/booking.ts";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { z } from "npm:zod@3";
+import { gatewayMissing, listTemplates, meta, ProviderError } from "../_shared/whatsappGateway.ts";
 import { replyWindowOpen } from "../_shared/whatsappReply.ts";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-import { fill, isPicturePath, PICTURE_BUCKET, PICTURE_LINK_SECONDS, PICTURE_MAX_BYTES, PICTURE_TYPES, templatePayload, templateShape, toWhatsAppNumber, type Template } from "../_shared/whatsappTemplates.ts";
+import { fill, isPicturePath, PICTURE_BUCKET, PICTURE_LINK_SECONDS, PICTURE_MAX_BYTES, PICTURE_TYPES, templatePayload, templateShape, toWhatsAppNumber } from "../_shared/whatsappTemplates.ts";
 
 const MAX_RECIPIENTS = 1000;
 /** Messages in flight at once: well inside Meta's limit, and kind to the function's time. */
 const AT_ONCE = 10;
 
-const GATEWAY_URL = "https://connector-gateway.lovable.dev/whatsapp";
-class ProviderError extends Error {
-  constructor(public status: number, public details: string) { super(`WhatsApp [${status}]: ${details}`); }
-}
-function settings() {
-  const missing = [!Deno.env.get("LOVABLE_API_KEY") && "LOVABLE_API_KEY", !Deno.env.get("WHATSAPP_API_KEY") && "WHATSAPP_API_KEY"].filter(Boolean) as string[];
-  return { missing };
-}
-async function meta(path: string, init: RequestInit = {}) {
-  const key = Deno.env.get("LOVABLE_API_KEY");
-  const connection = Deno.env.get("WHATSAPP_API_KEY");
-  if (!key || !connection) throw new Error("BAM's WhatsApp connection isn't linked yet");
-  const res = await fetch(`${GATEWAY_URL}/${path}`, {
-    ...init, headers: { Authorization: `Bearer ${key}`, "X-Connection-Api-Key": connection, "Content-Type": "application/json" },
-  });
-  const text = await res.text();
-  if (!res.ok) { console.error(`WhatsApp request failed [${res.status}]: ${text}`); throw new ProviderError(res.status, text); }
-  return JSON.parse(text);
-}
-async function listTemplates(): Promise<Template[]> {
-  const out: Template[] = [];
-  let after: string | undefined;
-  do {
-    const query = new URLSearchParams({ fields: "name,language,status,category,parameter_format,components", limit: "100" });
-    if (after) query.set("after", after);
-    const page = await meta(`message_templates?${query}`);
-    out.push(...(page.data ?? []));
-    after = page.paging?.next ? page.paging?.cursors?.after : undefined;
-  } while (after);
-  return out;
-}
 /**
  * Why Meta won't be able to fetch the picture, or null when it can. Checked
  * once before anything goes out: Meta accepts a message first and fetches
@@ -107,7 +77,7 @@ Deno.serve(async (req) => {
   const { data: roles } = await db.from("user_roles").select("role").eq("user_id", user.id);
   if (!(roles ?? []).some((r: { role: string }) => r.role === "admin")) return json({ error: "Admins only" }, 403);
 
-  const s = settings();
+  const s = { missing: gatewayMissing() };
   try {
     const parsed = BodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return json({ error: parsed.error.issues.map((i) => i.message).join("; ") }, 400);
