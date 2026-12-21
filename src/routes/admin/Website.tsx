@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { useTrialClasses } from "@/hooks/useTrials";
-import { BOOKING_STATUS, longDate, clock, sourceLabel } from "@/lib/classes";
+import { BOOKING_STATUS, sourceLabel, trialInstant } from "@/lib/classes";
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
@@ -133,23 +133,9 @@ export default function AdminWebsite({ part }: { part: "bookings" | "fees" }) {
         active.data === null ? <p>Website booking requires the database update.</p> :
         part === "fees" ? <FeesSection fees={fees.data ?? []} /> :
         <BookingsSection bookings={bookings.data ?? []} issues={issues} />}
-      {part === "bookings" && !issues && <StaffBookings />}
+
     </div>
   );
-}
-
-function StaffBookings() {
-  const trials = useTrialClasses();
-  const rows = trials.data?.flatMap(t=>(t.trial_bookings??[]).filter(b=>!b.website).map(b=>({t,b})));
-  return <section className="space-y-3">
-    <h2 className="font-semibold text-lg">Staff trial bookings</h2>
-    <Link className="text-sm text-sky-800 underline" to="/admin/schedule/trials">Manage attendance and bookings</Link>
-    {trials.isLoading ? <p>Loading…</p> : !rows ? <p>Staff bookings unavailable.</p> : !rows.length ? <p>No staff bookings from today onwards.</p> :
-    rows.map(({t,b})=><div key={b.id} className="border rounded-lg p-3 text-sm flex justify-between gap-3 flex-wrap">
-      <strong>{b.name}</strong><span>{t.instruments?.name} · {longDate(t.on_date)} · {clock(t.start_time)}</span>
-      <span>{sourceLabel(b.source)} · {BOOKING_STATUS[b.status]}</span>
-    </div>)}
-  </section>;
 }
 
 function PaymentStatus({ setup, loading }: { setup: { ready: boolean; webhook: boolean } | null | undefined; loading: boolean }) {
@@ -300,11 +286,25 @@ function bookingStatus(b: any): { text: string; tone: string } {
 }
 
 function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolean }) {
+  const [params] = useSearchParams();
+  const focus = issues ? params.get("booking") : null;
+  const trials = useTrialClasses(false, !issues);
+  const staff = issues ? [] : (trials.data ?? []).flatMap(t =>
+    (t.trial_bookings ?? []).filter(b => !b.website).map(b => ({
+      ...b, staff: true, kind: "trial", student_name: b.name, student_age: b.kid_age,
+      trial_classes: { instruments: t.instruments, starts_at: trialInstant(t.on_date, t.start_time) },
+    })));
+  const rows = [...staff, ...bookings].sort((a,b) =>
+    Number(b.id === focus) - Number(a.id === focus) || Date.parse(b.created_at) - Date.parse(a.created_at));
   return (
     <Section
-      title="Online bookings"
-      intro={issues ? "Payment received but booking setup failed. Verify the payment before contacting the family." : "Latest 50 website attempts. Paid trials appear in People as enquiries. Paid joins create a student and login."}
+      title={issues ? "Payments needing help" : "Recent bookings"}
+      intro={issues ? "Payment received but booking setup failed. Verify the payment before contacting the family." : "Latest 50 website attempts and staff bookings for trials from today onwards."}
     >
+      {!issues && <>
+        <Link className="inline-block text-sm text-sky-800 underline" to="/admin/schedule/trials">Manage trial bookings and attendance</Link>
+        {trials.isLoading ? <p>Loading staff bookings…</p> : !trials.data && <p role="alert">Staff bookings unavailable.</p>}
+      </>}
       <div className="min-w-0 border rounded-lg overflow-x-auto">
         <table className="block md:table w-full text-sm">
           <thead className="hidden md:table-header-group bg-muted">
@@ -317,8 +317,8 @@ function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolea
             </tr>
           </thead>
           <tbody className="block md:table-row-group">
-            {bookings.map((b) => {
-              const status = bookingStatus(b);
+            {rows.map((b) => {
+              const status = b.staff ? { text: BOOKING_STATUS[b.status as keyof typeof BOOKING_STATUS], tone: "" } : bookingStatus(b);
               const what =
                 b.kind === "trial"
                   ? `${b.trial_classes?.instruments?.name ?? ""} trial · ${b.trial_classes?.starts_at ? fmtWhen(b.trial_classes.starts_at) : ""}`
@@ -330,8 +330,8 @@ function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolea
                       .filter(Boolean)
                       .join(" · ");
               return (
-                <tr key={b.id} className="grid grid-cols-2 md:table-row border-t align-top">
-                  <td className="col-span-2 min-w-0 p-3 text-muted-foreground md:whitespace-nowrap">{fmtWhen(b.created_at)}</td>
+                <tr key={b.id} data-focused={b.id === focus} className="grid grid-cols-2 md:table-row border-t align-top data-[focused=true]:bg-amber-50">
+                  <td className="col-span-2 min-w-0 p-3 text-muted-foreground md:whitespace-nowrap">{fmtWhen(b.created_at)}<div className="text-xs">{b.staff ? "Staff · " + sourceLabel(b.source) : "Website"}</div></td>
                   <td className="col-span-2 min-w-0 p-3 break-words">
                     <div className="font-medium">
                       {b.student_name}
@@ -344,7 +344,7 @@ function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolea
                     <span className="text-xs uppercase tracking-wide text-muted-foreground">{b.kind === "trial" ? "Trial" : "Join"}</span>
                     <div>{what}</div>
                   </td>
-                  <td className="min-w-0 p-3 tabular-nums">{formatINR(Number(b.amount))}</td>
+                  <td className="min-w-0 p-3 tabular-nums">{b.staff ? "—" : formatINR(Number(b.amount))}</td>
                   <td className="min-w-0 p-3 break-words">
                     <span className={status.tone}>{status.text}</span>
                     {b.notes && b.status !== "pending" && <div className="text-xs text-muted-foreground mt-0.5 max-w-xs">{b.notes}</div>}
@@ -352,7 +352,7 @@ function BookingsSection({ bookings, issues }: { bookings: any[]; issues: boolea
                 </tr>
               );
             })}
-            {bookings.length === 0 && (
+            {rows.length === 0 && (issues || !!trials.data) && (
               <tr>
                 <td colSpan={5} className="col-span-2 p-6 text-center text-muted-foreground">
                   No bookings yet.

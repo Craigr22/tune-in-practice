@@ -1,5 +1,8 @@
+import { useTrialClasses } from "@/hooks/useTrials";
+import { BookingRow } from "./Classes";
+import { longDate, clock } from "@/lib/classes";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { Calendar, dateFnsLocalizer, Views, type Event } from "react-big-calendar";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { format, parse, startOfWeek, getDay } from "date-fns";
@@ -19,7 +22,7 @@ import { useEnrolmentHistory } from "@/hooks/useAttrition";
 import { attritionFor, attritionLine } from "@/lib/attrition";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Plus, Pencil, Users, Archive, RotateCcw, Ban } from "lucide-react";
+import { Pencil, Users, Archive, RotateCcw, Ban } from "lucide-react";
 import { toast } from "sonner";
 import BatchDetailDialog from "@/components/admin/BatchDetailDialog";
 import BatchFormDialog from "@/components/admin/BatchFormDialog";
@@ -99,7 +102,8 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
   const [formBatch, setFormBatch] = useState<any | null | undefined>(undefined); // undefined = closed
   const [selectedSession, setSelectedSession] = useState<Row | null>(null);
   const [sessionEdit, setSessionEdit] = useState({ date: "", time: "", duration: 60 });
-  const [openBatch, setOpenBatch] = useState<string | null>(useLocation().state?.batch ?? null);
+  const location = useLocation();
+  const [openBatch, setOpenBatch] = useState<string | null>(location.state?.batch ?? null);
   const [cancellingBatch, setCancellingBatch] = useState<any | null>(null);
   const [queryRange, setQueryRange] = useState(() => calendarQueryRange(null));
   const setActive = useSetBatchActive();
@@ -126,6 +130,28 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
       return (data ?? []) as unknown as Row[];
     },
     enabled: role === "admin",
+  });
+
+  const [trialId, setTrialId] = useState<string | null>(location.state?.trial ?? null);
+  const [sessionId, setSessionId] = useState<string | null>(location.state?.session ?? null);
+  useEffect(() => {
+    const session = sessions.find(s => s.id === sessionId);
+    if (session) {
+      openSession(session);
+      setSessionId(null);
+    }
+  }, [sessions, sessionId]);
+  const trials = useTrialClasses(false, view === "calendar", queryRange);
+  const trial = trials.data?.find(t => t.id === trialId);
+  const attendance = useQuery({
+    queryKey: ["session-attendance", selectedSession?.id],
+    enabled: !!selectedSession,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("attendance")
+        .select("status, students(name)").eq("session_id", selectedSession!.id);
+      if (error) throw error;
+      return data;
+    },
   });
 
   const { data: classes = [] } = useBatchList();
@@ -184,6 +210,7 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
    * so only this one lesson moves.
    */
   const moveSession = async ({ event, start, end }: any) => {
+    if (event.resource?.trial) return;
     const s = event.resource as Row;
     if (!s?.id) return;
     if (s.status === "cancelled") return toast.error("This session is cancelled.");
@@ -266,11 +293,11 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-6 space-y-4">
+    <div className="max-w-7xl mx-auto p-3 sm:p-6 space-y-4">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h1 className="text-2xl font-semibold">{view === "calendar" ? "Calendar" : "Classes"}</h1>
         <div className="flex items-center gap-2">
-          <Button onClick={() => setFormBatch(null)}><Plus className="w-4 h-4 mr-1" />New class</Button>
+          <Button asChild><Link to="/admin/schedule/classes">Manage batches</Link></Button>
         </div>
       </div>
 
@@ -288,28 +315,35 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
             </div>
           )}
           <div className="bg-card rounded-lg p-3 border" style={{ height: isPhone ? 560 : 720 }}>
+          {trials.isError || trials.data === null ? <p role="alert">Trials unavailable.</p> : null}
           <DnDCalendar
             localizer={localizer}
-            draggableAccessor={(ev: any) => ev.resource?.status !== "cancelled"}
+            draggableAccessor={(ev: any) => !ev.resource?.trial && ev.resource?.status !== "cancelled"}
             resizable
+            resizableAccessor={(ev: any) => !ev.resource?.trial}
             onEventDrop={moveSession}
             onEventResize={moveSession}
-            events={events}
+            events={[...events, ...(trials.data ?? []).map(t => ({
+              title: "Trial · " + (t.instruments?.name ?? "Music") + " · " + (t.teachers?.name ?? "TBA"),
+              ...sessionDateTimes(t.on_date, t.start_time, t.duration_min),
+              resource: { trial: t.id },
+            }))]}
             view={shownView}
             onView={(v: any) => setCalView(v)}
             onRangeChange={(range: any) => setQueryRange(calendarQueryRange(range))}
             views={calViews}
             length={30}
             formats={calendarFormats}
-            min={new Date(0, 0, 0, 9, 0, 0)}
+            min={new Date(0, 0, 0, 7, 0, 0)}
             max={new Date(0, 0, 0, 22, 0, 0)}
             scrollToTime={new Date(0, 0, 0, 10, 0, 0)}
             step={30}
             timeslots={2}
             dayLayoutAlgorithm="no-overlap"
             popup
-            onSelectEvent={(ev) => openSession((ev as any).resource)}
+            onSelectEvent={(ev: any) => ev.resource.trial ? setTrialId(ev.resource.trial) : openSession(ev.resource)}
             eventPropGetter={(ev) => {
+              if ((ev as any).resource.trial) return { style: { background: "#fef3c7", color: "#78350f" } };
               const s = (ev as any).resource as Row;
               if (s.status === "cancelled") {
                 return { style: { background: "hsl(var(--muted))", color: "hsl(var(--muted-foreground))", textDecoration: "line-through", border: "none" } };
@@ -455,8 +489,18 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!trial} onOpenChange={open => !open && setTrialId(null)}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogTitle>{trial?.instruments?.name} trial attendance</DialogTitle>
+          {trial && <p>{longDate(trial.on_date)} · {clock(trial.start_time)}</p>}
+          {trial?.trial_bookings?.length ? <ul className="space-y-3">
+            {trial.trial_bookings.map(b => <BookingRow key={b.id} b={b} />)}
+          </ul> : <p>No bookings yet.</p>}
+          <Link className="text-sky-800 underline" to="/admin/schedule/trials">Manage trial classes</Link>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!selectedSession} onOpenChange={(o) => !o && setSelectedSession(null)}>
-        <DialogContent>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Session</DialogTitle>
           </DialogHeader>
@@ -467,6 +511,12 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
                 {selectedSession.scheduled_date} · {(selectedSession.start_time ?? selectedSession.batches?.start_time)?.slice(0,5)} · {selectedSession.duration_min ?? selectedSession.batches?.duration_min}min
               </div>
               <div>Status: <span className="font-medium">{selectedSession.status}</span></div>
+              <details>
+                <summary className="cursor-pointer">Attendance</summary>
+                {attendance.isError ? <p>Attendance unavailable.</p> : attendance.isLoading ? <p>Loading…</p>
+                  : !attendance.data?.length ? <p>No attendance recorded.</p>
+                  : attendance.data.map((row,i) => <div key={i}>{row.students?.name ?? "Student"} · {row.status}</div>)}
+              </details>
               <fieldset className="grid grid-cols-1 sm:grid-cols-3 gap-3 border rounded-md p-3">
                 <legend className="px-1 text-xs font-semibold">Reschedule session</legend>
                 <label className="text-xs font-medium">

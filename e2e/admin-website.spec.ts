@@ -15,8 +15,7 @@ test("website tabs are reachable at phone and desktop widths", async ({ page }) 
     await page.setViewportSize({ width, height: 844 });
     const nav = page.getByRole("navigation", { name: "Classes", exact: true });
     for (const [label, heading] of [
-      ["Bookings", "Bookings"], ["Trials", "Trial classes"],
-      ["Classes", "Classes"], ["Courses & fees", "Courses & fees"],
+      ["Bookings", "Bookings"], ["Batches", "Batches"], ["Calendar", "Calendar"],
     ]) {
       const link = nav.getByRole("link", { name: label, exact: true });
       await link.click();
@@ -54,11 +53,25 @@ test("front desk works on narrow phones and desktop with a fixture admin", async
     await expect(page.getByText("Needs attention",{exact:true})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.getByRole("link",{name:"Book a trial",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Batches"})).toBeVisible();
+    await page.getByText("Add batch",{exact:true}).click();
+    await expect(page.getByRole("button",{name:"Trial class",exact:true})).toBeVisible();
     const nav=page.getByRole("navigation",{name:"Classes",exact:true});
-    for(const [label,title] of [["Trials","Trial classes"],["Bookings","Bookings"],["Courses & fees","Courses & fees"],["Classes","Classes"]]){
+    for(const [label,title] of [["Bookings","Bookings"],["Batches","Batches"],["Calendar","Calendar"]]){
       await nav.getByRole("link",{name:label,exact:true}).click();
       await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await nav.getByRole("link",{name:"Batches"}).click();
+    await page.getByRole("link",{name:"Settings",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"Courses & fees"})).toBeVisible();
+    await page.goto("/admin/finance/renewals");
+    const finance=page.getByRole("navigation",{name:"Finance",exact:true});
+    await expect(finance.getByRole("link")).toHaveCount(3);
+    await expect(finance.getByRole("link",{name:"Money in"})).toHaveAttribute("aria-current","page");
+    for (const label of ["Money out","Reports","Money in"]) {
+      await finance.getByRole("link",{name:label}).click();
+      await expect(page.getByRole("navigation",{name:label,exact:true})).toBeVisible();
     }
   }
   await page.goto("/admin/website/fees");

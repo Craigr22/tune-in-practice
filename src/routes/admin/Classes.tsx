@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Navigate, useSearchParams, useLocation, Link } from "react-router-dom";
-import { Plus, AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useInstruments } from "@/hooks/useTeachers";
@@ -52,7 +52,7 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
   const { data: instruments = [] } = useInstruments();
   const { data: classes = [], isLoading: classesLoading, isError: classesError } = useBatchList();
   const [showPast, setShowPast] = useState(false);
-  const { data: trials, isLoading: trialsLoading, isError: trialsError } = useTrialClasses(false, mode !== "regular");
+  const { data: trials, isLoading: trialsLoading, isError: trialsError } = useTrialClasses();
   const { data: pastTrials } = useTrialClasses(true, showPast);
 
   const [classForm, setClassForm] = useState<any | null | undefined>(undefined); // undefined = closed
@@ -95,7 +95,27 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
   return (
     <div className={embedded ? "min-w-0 space-y-6" : "max-w-5xl mx-auto p-4 sm:p-6 space-y-6"}>
       <div className="space-y-3">
-        {!embedded && <h1 className="text-2xl font-semibold">{mode === "trials" ? "Trial classes" : "Classes"}</h1>}
+        {!embedded && <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold">Batches</h1>
+          <details className="relative">
+            <summary className="cursor-pointer rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">Add batch</summary>
+            <div className="absolute right-0 z-10 mt-1 grid w-44 rounded-md border bg-card p-1 shadow-lg">
+              <Button variant="ghost" disabled={missingInstrument} onClick={e => {
+                e.currentTarget.closest("details")?.removeAttribute("open");
+                setClassForm(null);
+              }}>Regular class</Button>
+              <Button variant="ghost" disabled={trialsLoading || trialsError || trials == null || missingInstrument} onClick={e => {
+                e.currentTarget.closest("details")?.removeAttribute("open");
+                setTrialForm(null);
+              }}>Trial class</Button>
+            </div>
+          </details>
+        </div>}
+        <div className="flex gap-4 text-sm">
+          {["classes", "trials"].map(type => <Link key={type}
+            className={((mode === "trials") === (type === "trials")) ? "border-b-2 border-primary pb-1 font-semibold" : "text-muted-foreground"}
+            to={"/admin/schedule/" + type + location.search}>{type === "classes" ? "Regular classes" : "Trial classes"}</Link>)}
+        </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Instrument">
           {(["all", ...CLASS_INSTRUMENTS] as Filter[]).map((f) => (
             <button
@@ -120,14 +140,10 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
       {mode !== "trials" && <section className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h2 className="text-lg font-semibold">Regular classes</h2>
+            {mode === "all" && <h2 className="text-lg font-semibold">Regular classes</h2>}
             <p className="text-xs text-muted-foreground">Edit a class to publish its timetable. Online joining closes when the first lesson starts.</p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
           <Link to="/admin/schedule/records" className="text-sm text-sky-800 underline">Records & archive</Link>
-          <Button size="sm" onClick={() => setClassForm(null)} disabled={missingInstrument}>
-            <Plus className="w-4 h-4 mr-1" /> Add class
-          </Button></div>
         </div>
         {classesLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
@@ -159,9 +175,6 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
             {mode !== "trials" && <h2 className="text-lg font-semibold">Trial classes</h2>}
             <p className="text-xs text-muted-foreground">One-off classes to try. Every booking takes a place, however it was made.</p>
           </div>
-          <Button size="sm" onClick={() => setTrialForm(null)} disabled={trialsLoading || trialsError || trials == null || missingInstrument}>
-            <Plus className="w-4 h-4 mr-1" /> Add trial classes
-          </Button>
         </div>
         {trialsLoading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
@@ -196,7 +209,7 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
       <TrialFormDialog
         open={trialForm !== undefined}
         trial={trialForm ?? null}
-        allInstruments={mode === "trials"}
+        allInstruments
         instrumentId={chosenId}
         onClose={() => setTrialForm(undefined)}
       />
@@ -350,7 +363,7 @@ function TrialCard({ t, showInstrument, onEdit, onBook }: {
   );
 }
 
-function BookingRow({ b }: { b: TrialBooking }) {
+export function BookingRow({ b }: { b: TrialBooking }) {
   const setStatus = useSetBookingStatus();
   const [confirming, setConfirming] = useState(false);
   const wa = whatsappLink(b.phone);
