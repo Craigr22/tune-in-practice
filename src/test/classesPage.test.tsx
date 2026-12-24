@@ -135,6 +135,28 @@ describe("classes page", () => {
     expect(await screen.findByText('Shown on the website as "Kids · Ages 3–6".')).toBeTruthy();
   });
 
+  it("says how many places the website is offering, half at a time", () => {
+    st.batches = [
+      batch("1", { on_website: true, max_students: 6, enrolled: 0, release_in_halves: true }),
+      batch("2", { code: "BAMVN02", on_website: true, max_students: 6, enrolled: 2, release_in_halves: true }),
+      batch("3", { code: "BAMVN03", on_website: true, max_students: 6, enrolled: 0, release_in_halves: false }),
+    ];
+    renderAt();
+    expect(screen.getByText("Website shows 3 places left · first half released")).toBeTruthy();
+    expect(screen.getByText("Website shows 4 places left")).toBeTruthy();
+    expect(screen.getByText("Website shows 6 places left")).toBeTruthy();
+  });
+
+  it("offers the halves switch when editing a class, and keeps it", async () => {
+    st.batches = [batch("1", { release_in_halves: false })];
+    renderAt();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(await screen.findByText("Release places in two halves")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() => expect(st.saved).toHaveLength(1));
+    expect(st.saved[0]).toMatchObject({ release_in_halves: false });
+  });
+
   it("closes a class to new students without touching who's in it", () => {
     st.batches = [batch("1", { enrolled: 2 })];
     renderAt();

@@ -15,7 +15,7 @@ import { whatsappLink } from "@/lib/people";
 import { todayLocalIso } from "@/lib/date";
 import {
   BOOKING_STATUS, CLASS_INSTRUMENTS, INSTRUMENT_LABELS, WEEK_ORDER, dayName, instrumentKey, longDate, outsideHours,
-  ageLabel, placesLine, placesTaken, sourceLabel, timeRange, trialState,
+  ageLabel, placesLine, placesTaken, sourceLabel, timeRange, trialState, websitePlaces,
   type ClassInstrument, type TrialBooking, type TrialClass, type TrialState,
 } from "@/lib/classes";
 
@@ -257,6 +257,14 @@ function ClassCard({ b, showInstrument, onEdit, onStudents }: {
           {startsLater && <> · Starts {longDate(b.semester_start)}</>}
         </div>
         <div className={`text-xs ${full ? "text-amber-700 font-medium" : ""}`}>{placesLine(b.enrolled, cap)}</div>
+        {b.on_website && open && cap > 0 && !full && "release_in_halves" in b && (() => {
+          const w = websitePlaces(cap, b.enrolled, b.release_in_halves);
+          return (
+            <div className="text-xs text-muted-foreground">
+              Website shows {w.left} {w.left === 1 ? "place" : "places"} left{w.firstHalf ? " · first half released" : ""}
+            </div>
+          );
+        })()}
         {outsideHours(b.start_time, b.duration_min) && (
           <div className="text-xs text-amber-700">Outside BAM's hours (7 am to 10 pm)</div>
         )}

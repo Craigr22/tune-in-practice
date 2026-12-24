@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ageLabel,
+  websitePlaces,
   agesFor,
   parseAges,
   clock, timeRange, outsideHours, longDate, weeklyDates, indiaNow, placesTaken, trialState,
@@ -147,5 +148,21 @@ describe("ages only for kids", () => {
     expect(agesFor("Adults", "6", "9")).toEqual({ min_age: null, max_age: null });
     expect(agesFor("none", "9", "")).toEqual({ min_age: null, max_age: null });
     expect(agesFor("Kids", "10", "9")).toHaveProperty("error");
+  });
+});
+
+describe("places offered on the website", () => {
+  it("offers half a class first, then the rest once that half is down to its last place", () => {
+    const shown = [0, 1, 2, 3, 4, 5, 6].map((taken) => websitePlaces(6, taken, true).left);
+    expect(shown).toEqual([3, 2, 4, 3, 2, 1, 0]);
+    expect(websitePlaces(6, 0, true).firstHalf).toBe(true);
+    expect(websitePlaces(6, 2, true).firstHalf).toBe(false);
+  });
+
+  it("offers every place with halves off, and handles small classes", () => {
+    expect(websitePlaces(6, 0, false).left).toBe(6);
+    expect(websitePlaces(5, 0, true).left).toBe(3);
+    expect(websitePlaces(1, 0, true).left).toBe(1);
+    expect(websitePlaces(6, 7, true).left).toBe(0);
   });
 });

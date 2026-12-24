@@ -54,17 +54,18 @@ export type BatchInput = {
   max_age?: number | null;
   open_for_booking?: boolean;
   on_website?: boolean;
+  release_in_halves?: boolean;
 };
 
 /** Columns added with the Classes page; a save before that database update leaves them out. */
-const LATER_COLUMNS = ["level", "audience", "open_for_booking", "min_age", "max_age"] as const;
+const LATER_COLUMNS = ["level", "audience", "open_for_booking", "min_age", "max_age", "release_in_halves"] as const;
 
 const lacksColumn = (e: { message?: string } | null) =>
   !!e && /column|schema cache/i.test(e.message ?? "") && LATER_COLUMNS.some((c) => (e.message ?? "").includes(`'${c}'`) || (e.message ?? "").includes(`"${c}"`) || (e.message ?? "").includes(`.${c}`));
 
 /** Whether a save says anything with the later columns that would be lost without them. */
 const usesLaterColumns = (v: Partial<BatchInput>) =>
-  !!v.level || !!v.audience || v.open_for_booking === false || v.min_age != null || v.max_age != null;
+  !!v.level || !!v.audience || v.open_for_booking === false || v.min_age != null || v.max_age != null || v.release_in_halves === false;
 
 export function useSaveBatch() {
   const qc = useQueryClient();

@@ -187,6 +187,7 @@ export type Database = {
           min_age: number | null
           on_website: boolean
           open_for_booking: boolean
+          release_in_halves: boolean
           photo_path: string | null
           photo_taken_on: string | null
           semester_end: string | null
@@ -210,6 +211,7 @@ export type Database = {
           min_age?: number | null
           on_website?: boolean
           open_for_booking?: boolean
+          release_in_halves?: boolean
           photo_path?: string | null
           photo_taken_on?: string | null
           semester_end?: string | null
@@ -232,6 +234,7 @@ export type Database = {
           min_age?: number | null
           on_website?: boolean
           open_for_booking?: boolean
+          release_in_halves?: boolean
           photo_path?: string | null
           photo_taken_on?: string | null
           semester_end?: string | null
