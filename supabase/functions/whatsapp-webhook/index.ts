@@ -16,6 +16,52 @@
 
 import { hmacHex, safeEqual, serviceClient } from "../_shared/booking.ts";
 import { readWebhook, summarise } from "../_shared/whatsappEvents.ts";
+import { ALERT_TEMPLATE, relayForwards, type Relay } from "../_shared/whatsappForward.ts";
+import { listTemplates, meta, ProviderError } from "../_shared/whatsappGateway.ts";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+/** The database and WhatsApp, as the forwarding rules in whatsappForward.ts use them. */
+function relayFor(db: SupabaseClient): Relay {
+  const ok = <T>(res: { data: T; error: unknown }) => { if (res.error) throw res.error; return res.data; };
+  const settings = () => db.from("whatsapp_forward_settings");
+  return {
+    settings: async () => ok(await settings().select("destination_phone, destination_name, link_code, link_code_expires_at, alert_sent_at").maybeSingle()),
+    link: async (phone, name) => { ok(await settings().update({ destination_phone: phone, destination_name: name, linked_at: new Date().toISOString(), link_code: null, link_code_expires_at: null, alert_sent_at: null, updated_at: new Date().toISOString() }).eq("id", true)); },
+    clearAlert: async () => { ok(await settings().update({ alert_sent_at: null }).eq("id", true)); },
+    queue: async (rows) => { ok(await db.from("whatsapp_forwards").upsert(rows, { onConflict: "source_wamid", ignoreDuplicates: true })); },
+    lastIncomingFrom: async (phone) => {
+      const k = phone.replace(/\D/g, "").slice(-10);
+      return ok(await db.from("whatsapp_messages").select("sent_at").eq("phone_key", k).eq("direction", "in").eq("source", "live")
+        .order("sent_at", { ascending: false }).limit(1).maybeSingle())?.sent_at ?? null;
+    },
+    claim: async (limit) => ok(await db.rpc("claim_whatsapp_forwards", { p_limit: limit })) ?? [],
+    waiting: async () => {
+      const res = await db.from("whatsapp_forwards").select("id", { count: "exact", head: true }).eq("status", "waiting");
+      if (res.error) throw res.error;
+      return res.count ?? 0;
+    },
+    finish: async (id, patch) => { ok(await db.from("whatsapp_forwards").update(patch).eq("id", id)); },
+    unsure: async (id, error) => { ok(await db.from("whatsapp_forwards").update({ error }).eq("id", id)); },
+    forwardBySentId: async (wamid) => ok(await db.from("whatsapp_forwards").select("id, source_wamid, customer_phone, customer_name, kind, body, received_at").eq("forward_wamid", wamid).maybeSingle()),
+    claimReply: async (row) => (ok(await db.from("whatsapp_forward_replies").upsert(row, { onConflict: "reply_wamid", ignoreDuplicates: true }).select("reply_wamid")) ?? []).length > 0,
+    finishReply: async (replyWamid, patch) => { ok(await db.from("whatsapp_forward_replies").update(patch).eq("reply_wamid", replyWamid)); },
+    claimAlert: async (olderThan, now) => (ok(await settings().update({ alert_sent_at: now }).eq("id", true)
+      .or(`alert_sent_at.is.null,alert_sent_at.lt."${olderThan}"`).select("id")) ?? []).length > 0,
+    setAlertAt: async (at) => { ok(await settings().update({ alert_sent_at: at }).eq("id", true)); },
+    alertLanguage: async () => (await listTemplates()).find((t) => t.name === ALERT_TEMPLATE && t.status === "APPROVED")?.language ?? null,
+    send: async (payload) => {
+      const wamid = (await meta("messages", { method: "POST", body: JSON.stringify(payload) }))?.messages?.[0]?.id;
+      if (!wamid) throw new Error("WhatsApp returned no message reference");
+      return wamid;
+    },
+    saveOut: async (row) => {
+      const { error } = await db.from("whatsapp_messages").upsert(row, { onConflict: "wamid", ignoreDuplicates: true });
+      if (error) console.error("A forwarded message was sent but its copy couldn't be saved");
+    },
+    refused: (e) => e instanceof ProviderError,
+    log: (message) => console.log(`WhatsApp forwarding: ${message}`),
+  };
+}
 
 const text = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
 
@@ -86,6 +132,15 @@ Deno.serve(async (req) => {
             .eq("phone_key", k).or(`last_contact_at.is.null,last_contact_at.lt."${at}"`)));
       }
     }
+
+    // Pass customers' messages on to the linked staff phone, and its replies
+    // back. Past chats are never passed on. A problem here must not make
+    // whoever delivered this send it all again.
+    const forwarding = relayForwards(news.messages, relayFor(db), Date.now(), news.messages[0]?.phone_number_id ?? news.statuses[0]?.phone_number_id ?? "")
+      .catch((e) => console.error("WhatsApp forwarding failed:", e instanceof Error ? e.message : e));
+    const runtime = (globalThis as any).EdgeRuntime;
+    if (runtime?.waitUntil) runtime.waitUntil(forwarding);
+    else await forwarding;
 
     for (const waba of news.disconnected) {
       await db.from("whatsapp_connection").update({ disconnected_at: new Date().toISOString() })

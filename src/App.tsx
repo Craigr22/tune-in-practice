@@ -42,6 +42,7 @@ const AdminWebsite = lazy(() => import("@/routes/admin/Website"));
 const AdminDatabase = lazy(() => import("@/routes/admin/Database"));
 const WhatsAppLayout = lazy(() => import("@/routes/admin/WhatsAppLayout"));
 const AdminWhatsApp = lazy(() => import("@/routes/admin/WhatsApp"));
+const WhatsAppForwarding = lazy(() => import("@/routes/admin/WhatsAppForwarding"));
 const ResetPassword = lazy(() => import("@/pages/ResetPassword"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
@@ -156,6 +157,7 @@ const App = () => (
                   <Route index element={<AdminWhatsApp part="messages" />} />
                   <Route path="marketing" element={<Marketing />} />
                   <Route path="broadcasts" element={<AdminWhatsApp part="broadcasts" />} />
+                  <Route path="forwarding" element={<WhatsAppForwarding />} />
                 </Route>
                 <Route path="/admin/website" element={<Navigate to="/admin/schedule/bookings" replace />} />
                 <Route path="/admin/website/trials" element={<Navigate to="/admin/schedule/trials" replace />} />

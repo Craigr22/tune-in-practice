@@ -1795,6 +1795,134 @@ export type Database = {
         }
         Relationships: []
       }
+      whatsapp_forward_replies: {
+        Row: {
+          body: string | null
+          created_at: string
+          customer_phone: string
+          error: string | null
+          forward_id: string
+          kind: string
+          reply_wamid: string
+          sent_wamid: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          created_at?: string
+          customer_phone: string
+          error?: string | null
+          forward_id: string
+          kind?: string
+          reply_wamid: string
+          sent_wamid?: string | null
+          status?: string
+        }
+        Update: {
+          body?: string | null
+          created_at?: string
+          customer_phone?: string
+          error?: string | null
+          forward_id?: string
+          kind?: string
+          reply_wamid?: string
+          sent_wamid?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_forward_replies_forward_id_fkey"
+            columns: ["forward_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_forwards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_forward_settings: {
+        Row: {
+          alert_sent_at: string | null
+          destination_name: string | null
+          destination_phone: string | null
+          id: boolean
+          link_code: string | null
+          link_code_expires_at: string | null
+          linked_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          alert_sent_at?: string | null
+          destination_name?: string | null
+          destination_phone?: string | null
+          id?: boolean
+          link_code?: string | null
+          link_code_expires_at?: string | null
+          linked_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          alert_sent_at?: string | null
+          destination_name?: string | null
+          destination_phone?: string | null
+          id?: boolean
+          link_code?: string | null
+          link_code_expires_at?: string | null
+          linked_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      whatsapp_forwards: {
+        Row: {
+          attempted_at: string | null
+          body: string | null
+          created_at: string
+          customer_name: string | null
+          customer_phone: string
+          destination_phone: string | null
+          error: string | null
+          forward_wamid: string | null
+          id: string
+          kind: string
+          received_at: string
+          source_wamid: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempted_at?: string | null
+          body?: string | null
+          created_at?: string
+          customer_name?: string | null
+          customer_phone: string
+          destination_phone?: string | null
+          error?: string | null
+          forward_wamid?: string | null
+          id?: string
+          kind?: string
+          received_at: string
+          source_wamid: string
+          status?: string
+        }
+        Update: {
+          attempted_at?: string | null
+          body?: string | null
+          created_at?: string
+          customer_name?: string | null
+          customer_phone?: string
+          destination_phone?: string | null
+          error?: string | null
+          forward_wamid?: string | null
+          id?: string
+          kind?: string
+          received_at?: string
+          source_wamid?: string
+          status?: string
+        }
+        Relationships: []
+      }
       whatsapp_messages: {
         Row: {
           body: string | null
@@ -1957,6 +2085,30 @@ export type Database = {
           _trial_id: string
         }
         Returns: string
+      }
+      claim_whatsapp_forwards: {
+        Args: { p_limit: number }
+        Returns: {
+          attempted_at: string | null
+          body: string | null
+          created_at: string
+          customer_name: string | null
+          customer_phone: string
+          destination_phone: string | null
+          error: string | null
+          forward_wamid: string | null
+          id: string
+          kind: string
+          received_at: string
+          source_wamid: string
+          status: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "whatsapp_forwards"
+          isOneToOne: false
+          isSetofReturn: true
+        }
       }
       class_photo_batch: { Args: { _name: string }; Returns: string }
       class_session_counts: {
@@ -2134,6 +2286,14 @@ export type Database = {
           starts_at: string
           trial_id: string
         }[]
+      }
+      whatsapp_forward_new_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      whatsapp_forward_unlink: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
       }
     }
     Enums: {
