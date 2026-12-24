@@ -134,6 +134,13 @@
       "when": 1798118549413,
       "tag": "0018_early_music_on",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798123256053,
+      "tag": "0019_whatsapp_campaigns",
+      "breakpoints": true
     }
   ]
 }

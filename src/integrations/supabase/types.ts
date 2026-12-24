@@ -1701,6 +1701,7 @@ export type Database = {
       }
       whatsapp_broadcasts: {
         Row: {
+          campaign_id: string | null
           created_at: string
           created_by: string | null
           failed: number
@@ -1714,6 +1715,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          campaign_id?: string | null
           created_at?: string
           created_by?: string | null
           failed?: number
@@ -1726,6 +1728,7 @@ export type Database = {
           total?: number
         }
         Update: {
+          campaign_id?: string | null
           created_at?: string
           created_by?: string | null
           failed?: number
@@ -1736,6 +1739,72 @@ export type Database = {
           sent?: number
           template_name?: string
           total?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_broadcasts_campaign_id_fkey"
+            columns: ["campaign_id"]
+            isOneToOne: false
+            referencedRelation: "whatsapp_campaigns"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      whatsapp_campaigns: {
+        Row: {
+          audience: NonNullable<Json>
+          created_at: string
+          created_by: string | null
+          failed: number
+          id: string
+          language: string
+          media_name: string | null
+          name: string
+          picture_path: string | null
+          rules: NonNullable<Json>
+          sent: number
+          stage_size: number
+          stages: number
+          status: string
+          template_name: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          audience?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          id?: string
+          language: string
+          media_name?: string | null
+          name: string
+          picture_path?: string | null
+          rules?: NonNullable<Json>
+          sent?: number
+          stage_size?: number
+          stages?: number
+          status?: string
+          template_name: string
+          updated_at?: string
+        }
+        Update: {
+          audience?: NonNullable<Json>
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          id?: string
+          language?: string
+          media_name?: string | null
+          name?: string
+          picture_path?: string | null
+          rules?: NonNullable<Json>
+          sent?: number
+          stage_size?: number
+          stages?: number
+          status?: string
+          template_name?: string
+          updated_at?: string
         }
         Relationships: []
       }
