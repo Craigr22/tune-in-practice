@@ -16,6 +16,7 @@
 
 import { hmacHex, safeEqual, serviceClient } from "../_shared/booking.ts";
 import { readWebhook, summarise } from "../_shared/whatsappEvents.ts";
+import { replyToNewHiMessages } from "../_shared/whatsappHiReply.ts";
 import { ALERT_TEMPLATE, relayForwards, type Relay } from "../_shared/whatsappForward.ts";
 import { listTemplates, meta, ProviderError } from "../_shared/whatsappGateway.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -110,9 +111,30 @@ Deno.serve(async (req) => {
 
     if (news.messages.length) {
       // Meta may deliver the same message twice; the first copy stays.
-      const { error } = await db.from("whatsapp_messages")
-        .upsert(news.messages, { onConflict: "wamid", ignoreDuplicates: true });
+      const { data: inserted, error } = await db.from("whatsapp_messages")
+        .upsert(news.messages, { onConflict: "wamid", ignoreDuplicates: true }).select("*");
       if (error) throw error;
+      // Only newly inserted rows are eligible: a repeated delivery inserts
+      // nothing, so it cannot send the greeting twice.
+      const greeting = replyToNewHiMessages(inserted ?? [], {
+        connectedNumber: () => meta("phone_number?fields=display_phone_number"),
+        forwardingDestination: async () => {
+          const { data, error } = await db.from("whatsapp_forward_settings")
+            .select("destination_phone").eq("id", true).maybeSingle();
+          if (error) throw error;
+          return data?.destination_phone ?? null;
+        },
+        send: (payload) => meta("messages", { method: "POST", body: JSON.stringify(payload) }),
+        save: async (row) => {
+          const { error } = await db.from("whatsapp_messages")
+            .upsert(row, { onConflict: "wamid", ignoreDuplicates: true });
+          if (error) throw error;
+        },
+        failed: (error) => console.error("WhatsApp Hi greeting failed", error),
+      }).catch((error) => console.error("WhatsApp Hi greeting failed", error));
+      const greetingRuntime = (globalThis as any).EdgeRuntime;
+      if (greetingRuntime?.waitUntil) greetingRuntime.waitUntil(greeting);
+      else await greeting;
       if (news.messages.some((m) => m.source === "history")) {
         await db.from("whatsapp_connection").update({ history_synced_at: new Date().toISOString() })
           .is("history_synced_at", null).is("disconnected_at", null);

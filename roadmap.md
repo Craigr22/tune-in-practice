@@ -1,6 +1,7 @@
 # Project Roadmap
 
 ## Pending
+- [ ] Verify the automatic WhatsApp greeting for a customer's exact "Hi". Waiting on: a fresh real-phone message to BAM's number and delivery confirmation.
 - [ ] WhatsApp forwarding to a staff phone. Waiting on: the owner linking the phone with a code from WhatsApp → Forwarding, and Meta approving the `forward_waiting` reminder template. Not yet tried with a real phone (text forward, swiped text reply, swiped photo reply).
 - [ ] Booking messages on WhatsApp. Waiting on: three templates approved in WhatsApp Manager (`booking_trial_confirmed`, `booking_batch_confirmed`, `booking_alert`; see `_shared/bookingMessages.ts` for their blanks) and the `BOOKING_ALERT_NUMBERS` secret. Needs `website-confirm` and `website-razorpay-webhook` deployed.
 - [ ] Enable live incoming WhatsApp messages and delivery reports. Waiting on: the separate receiver project that passes them to `whatsapp-webhook` (no upgrade of this site needed).
