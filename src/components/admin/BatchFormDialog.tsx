@@ -11,7 +11,8 @@ import { Switch } from "@/components/ui/switch";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { onOrAfterDayOfWeek, todayLocalIso } from "@/lib/date";
-import { AUDIENCES, LEVELS, MAX_AGE, MIN_AGE, ageLabel, outsideHours, parseAges } from "@/lib/classes";
+import { AUDIENCES, LEVELS, agesFor, outsideHours } from "@/lib/classes";
+import { AgeRangeFields } from "@/components/admin/AgeRangeFields";
 
 /** Radix Select can't hold an empty value, so "not chosen" has a name. */
 const NONE = "none";
@@ -164,7 +165,7 @@ export default function BatchFormDialog({
     if (!form.instrument_id || !form.location_id) {
       return toast.error("Instrument and room are required");
     }
-    const ages = parseAges(form.min_age, form.max_age);
+    const ages = agesFor(form.audience, form.min_age, form.max_age);
     if ("error" in ages) return toast.error(ages.error);
     const payload: BatchInput & { id?: string } = {
       id: batch?.id,
@@ -295,25 +296,12 @@ export default function BatchFormDialog({
               </SelectContent>
             </Select>
           </div>
-          {(!batch || "min_age" in batch) && (
-            <div className="col-span-2 grid grid-cols-2 gap-3">
-              <div>
-                <Label>Ages from</Label>
-                <Input type="number" min={MIN_AGE} max={MAX_AGE} placeholder="Any" value={form.min_age} onChange={(e) => setForm({ ...form, min_age: e.target.value })} />
-              </div>
-              <div>
-                <Label>Ages to</Label>
-                <Input type="number" min={MIN_AGE} max={MAX_AGE} placeholder="No limit" value={form.max_age} onChange={(e) => setForm({ ...form, max_age: e.target.value })} />
-              </div>
-              <p className="col-span-2 -mt-1 text-xs text-muted-foreground">
-                {(() => {
-                  const a = parseAges(form.min_age, form.max_age);
-                  if ("error" in a) return a.error;
-                  const label = ageLabel(a.min_age, a.max_age);
-                  return label ? `Shown on the website as "${label}".` : "Leave both empty for any age. Fill only \"from\" for an open top, like 9+.";
-                })()}
-              </p>
-            </div>
+          {form.audience === "Kids" && (!batch || "min_age" in batch) && (
+            <AgeRangeFields
+              from={form.min_age}
+              to={form.max_age}
+              onChange={(min_age, max_age) => setForm({ ...form, min_age, max_age })}
+            />
           )}
           {(!batch || "on_website" in batch) && <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
             <span>Show on website<span className="block text-xs text-muted-foreground">Publish in the public weekly timetable for violin, guitar or ukulele.</span></span>

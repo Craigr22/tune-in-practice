@@ -329,6 +329,7 @@ function TrialCard({ t, showInstrument, onEdit, onBook }: {
             <span className="font-medium">{timeRange(t.start_time, t.duration_min)}</span>
             {showInstrument && <span className="text-sm">{t.instruments?.name}</span>}
             {t.audience && <Tag>{t.audience}</Tag>}
+            {ageLabel(t.min_age, t.max_age) && <Tag>{ageLabel(t.min_age, t.max_age)}</Tag>}
             <Tag tone={tag.tone}>{tag.label}</Tag>
           </div>
           <div className="text-xs text-muted-foreground">

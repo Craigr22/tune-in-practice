@@ -14,9 +14,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CATEGORIES } from "@/lib/people";
 import {
-  AUDIENCES, SOURCES, indiaNow, instrumentKey, longDate, outsideHours, placesTaken, timeRange, weeklyDates, type TrialClass,
+  AUDIENCES, SOURCES, agesFor, indiaNow, instrumentKey, longDate, outsideHours, placesTaken, timeRange, weeklyDates, type TrialClass,
 } from "@/lib/classes";
 import { todayLocalIso } from "@/lib/date";
+import { AgeRangeFields } from "@/components/admin/AgeRangeFields";
 
 /** Radix Select can't hold an empty value, so "not chosen" has a name. */
 const NONE = "none";
@@ -67,6 +68,8 @@ export function TrialFormDialog({
     is_open: trial?.is_open ?? true,
     notes: trial?.notes ?? "",
     audience: trial?.audience ?? NONE,
+    min_age: trial?.min_age == null ? "" : String(trial.min_age),
+    max_age: trial?.max_age == null ? "" : String(trial.max_age),
   });
   const [form, setForm] = useState(initial);
   const [syncedFor, setSyncedFor] = useState<string | null>(null);
@@ -93,6 +96,9 @@ export function TrialFormDialog({
     if (!(places >= 1 && places <= 50)) return toast.error("Places must be 1 to 50");
     if (!editing && form.until && form.until < form.on_date) return toast.error("Repeat-until is before the first date");
     if (tooFar) return toast.error("That's more than a year of weeks. Pick an earlier end date.");
+    const ages = agesFor(form.audience, form.min_age, form.max_age);
+    if ("error" in ages) return toast.error(ages.error);
+    const hasAges = ages.min_age != null || ages.max_age != null;
     const values = {
       instrument_id: form.instrument_id,
       location_id: form.location_id === NONE ? null : form.location_id,
@@ -106,6 +112,9 @@ export function TrialFormDialog({
       // a new one only says it when a group is picked.
       ...(editing ? ("audience" in trial! ? { audience: form.audience === NONE ? null : form.audience } : {})
         : form.audience !== NONE ? { audience: form.audience } : {}),
+      // Ages likewise: kept on a trial that has them, and only sent for a new
+      // one when it's given some.
+      ...(editing ? ("min_age" in trial! ? ages : {}) : hasAges ? ages : {}),
     };
     try {
       if (editing) {
@@ -195,6 +204,13 @@ export function TrialFormDialog({
                 </SelectContent>
               </Select>
             </div>
+          )}
+          {form.audience === "Kids" && (!editing || "min_age" in trial!) && (
+            <AgeRangeFields
+              from={form.min_age}
+              to={form.max_age}
+              onChange={(min_age, max_age) => setForm((f) => ({ ...f, min_age, max_age }))}
+            />
           )}
           <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
             <span>

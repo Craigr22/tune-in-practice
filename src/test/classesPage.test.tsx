@@ -156,6 +156,47 @@ describe("classes page", () => {
     expect(st.saved[0]).not.toHaveProperty("open_for_booking");
   });
 
+  it("offers ages only for a kids' class, and keeps them when saved", async () => {
+    st.batches = [batch("1", { audience: "Kids", min_age: 6, max_age: 9 })];
+    renderAt();
+    expect(screen.getByText("Ages 6–9")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(await screen.findByText('Shown on the website as "Kids · Ages 6–9".')).toBeTruthy();
+    expect(screen.getByLabelText("Ages from")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() => expect(st.saved).toHaveLength(1));
+    expect(st.saved[0]).toMatchObject({ audience: "Kids", min_age: 6, max_age: 9 });
+  });
+
+  it("has no ages for a class that isn't for kids, and clears any left over", async () => {
+    st.batches = [batch("1", { audience: "Adults", min_age: 6, max_age: null })];
+    renderAt();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByRole("button", { name: "Save changes" });
+    expect(screen.queryByLabelText("Ages from")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await vi.waitFor(() => expect(st.saved).toHaveLength(1));
+    expect(st.saved[0]).toMatchObject({ audience: "Adults", min_age: null, max_age: null });
+  });
+
+  it("shows a kids' trial's ages, and offers them when it's edited", async () => {
+    st.trials = [trial("t1", { audience: "Kids", min_age: 9, max_age: null })];
+    renderAt();
+    expect(screen.getByText("Kids")).toBeTruthy();
+    expect(screen.getByText("Ages 9+")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(await screen.findByText('Shown on the website as "Kids · Ages 9+".')).toBeTruthy();
+    expect(screen.getByLabelText("Ages to")).toBeTruthy();
+  });
+
+  it("offers no ages on a trial that isn't for kids", async () => {
+    st.trials = [trial("t1", { audience: "Adults", min_age: null, max_age: null })];
+    renderAt();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByText("Who it's for");
+    expect(screen.queryByLabelText("Ages from")).toBeNull();
+  });
+
   it("shows a trial's places and won't take a booking once it's full", () => {
     st.trials = [
       trial("t1", { trial_bookings: [booking("1"), booking("2", "cancelled")] }),
