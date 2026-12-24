@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { onOrAfterDayOfWeek, todayLocalIso } from "@/lib/date";
-import { AUDIENCES, LEVELS, agesFor, outsideHours } from "@/lib/classes";
+import { AUDIENCES, EARLY_MUSIC_DEFAULTS, LEVELS, agesFor, instrumentKey, outsideHours } from "@/lib/classes";
 import { AgeRangeFields } from "@/components/admin/AgeRangeFields";
 
 /** Radix Select can't hold an empty value, so "not chosen" has a name. */
@@ -67,6 +67,16 @@ const blank = {
   open_for_booking: true,
   on_website: false,
 };
+
+/**
+ * Picking Early Music for a class that doesn't yet say who it's for makes it
+ * a kids' class for ages 3 to 6, which the admin can change.
+ */
+function withEarlyMusic<F extends typeof blank>(form: F, instruments: { id: string; name: string }[]): F {
+  const name = instruments.find((i) => i.id === form.instrument_id)?.name;
+  if (instrumentKey(name) !== "early" || form.audience !== NONE || form.min_age || form.max_age) return form;
+  return { ...form, ...EARLY_MUSIC_DEFAULTS } as F;
+}
 
 export default function BatchFormDialog({
   open,
@@ -129,12 +139,19 @@ export default function BatchFormDialog({
               open_for_booking: batch.open_for_booking ?? true,
               on_website: batch.on_website ?? false,
             }
-          : { ...blank, semester_start: todayLocalIso(), instrument_id: instrumentId ?? "" },
+          : withEarlyMusic({ ...blank, semester_start: todayLocalIso(), instrument_id: instrumentId ?? "" }, instruments),
       );
     }
   } else if (syncKey.current !== null) {
     syncKey.current = null;
   }
+
+  // A new class opened from Early Music before the instruments had loaded
+  // gets Early Music's starting point once they have.
+  useEffect(() => {
+    if (open && !batch && instruments.length) setForm((f) => withEarlyMusic(f, instruments));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, batch, instruments.length]);
 
   // Re-check teacher double-booking whenever the relevant fields change.
   useEffect(() => {
@@ -221,7 +238,7 @@ export default function BatchFormDialog({
           </div>
           <div>
             <Label>Instrument</Label>
-            <Select value={form.instrument_id} onValueChange={(v) => setForm({ ...form, instrument_id: v })}>
+            <Select value={form.instrument_id} onValueChange={(v) => setForm(withEarlyMusic({ ...form, instrument_id: v }, instruments))}>
               <SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger>
               <SelectContent>
                 {instruments.map((i: any) => <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>)}

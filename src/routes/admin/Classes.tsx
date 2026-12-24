@@ -14,7 +14,7 @@ import { BookTrialDialog, TrialFormDialog } from "@/components/admin/TrialDialog
 import { whatsappLink } from "@/lib/people";
 import { todayLocalIso } from "@/lib/date";
 import {
-  BOOKING_STATUS, CLASS_INSTRUMENTS, WEEK_ORDER, dayName, instrumentKey, longDate, outsideHours,
+  BOOKING_STATUS, CLASS_INSTRUMENTS, INSTRUMENT_LABELS, WEEK_ORDER, dayName, instrumentKey, longDate, outsideHours,
   ageLabel, placesLine, placesTaken, sourceLabel, timeRange, trialState,
   type ClassInstrument, type TrialBooking, type TrialClass, type TrialState,
 } from "@/lib/classes";
@@ -41,7 +41,7 @@ const STATE_TAG: Record<TrialState, { label: string; tone: "good" | "warn" | "mu
   past: { label: "Finished", tone: "muted" },
 };
 
-/** Ukulele, violin and guitar: regular classes and trial classes together. */
+/** Ukulele, violin, guitar and Early Music: regular classes and trial classes together. */
 export default function AdminClasses({ mode = "all", embedded = false }: { mode?: "all" | "trials" | "regular"; embedded?: boolean } = {}) {
   const { role } = useAuth();
   const [params, setParams] = useSearchParams();
@@ -90,7 +90,7 @@ export default function AdminClasses({ mode = "all", embedded = false }: { mode?
   const showInstrument = filter === "all";
   const chosenId = filter === "all" ? undefined : byKey.get(filter)?.id;
   const missingInstrument = filter !== "all" && !byKey.has(filter);
-  const label = (k: ClassInstrument) => byKey.get(k)?.name ?? k[0].toUpperCase() + k.slice(1);
+  const label = (k: ClassInstrument) => byKey.get(k)?.name ?? INSTRUMENT_LABELS[k];
 
   return (
     <div className={embedded ? "min-w-0 space-y-6" : "max-w-5xl mx-auto p-4 sm:p-6 space-y-6"}>
