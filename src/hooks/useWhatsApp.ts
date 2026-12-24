@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
 import { phoneKey } from "@/lib/people";
+import { newestFirst } from "@/lib/whatsappConversations";
 
 export interface WhatsAppConnection {
   id: string;
@@ -25,20 +26,29 @@ export interface WhatsAppMessage {
   source: "live" | "history";
   contact_phone?: string;
   contact_name?: string | null;
-  /** The stored picture sent with a template, when it had one. */
+  /** The stored file sent with the message (picture, video, audio or document); its ending says which. */
   picture_path?: string | null;
+  /** A sent document's file name. */
+  media_name?: string | null;
 }
 
+/**
+ * Recent messages, newest first. Replies are read on their own as well, so a
+ * big broadcast can't push them out of the latest thousand.
+ */
 export function useWhatsAppInbox() {
   return useQuery({
     queryKey: ["whatsapp-inbox"],
     refetchInterval: 30_000,
     queryFn: async (): Promise<WhatsAppMessage[]> => {
-      const { data, error } = await supabase.from("whatsapp_messages")
-        .select("id, wamid, direction, kind, body, sent_at, source, contact_phone, contact_name")
-        .order("sent_at", { ascending: false }).limit(1000);
-      if (error) throw error;
-      return (data ?? []) as WhatsAppMessage[];
+      const columns = "id, wamid, direction, kind, body, sent_at, source, contact_phone, contact_name";
+      const [all, replies] = await Promise.all([
+        supabase.from("whatsapp_messages").select(columns).order("sent_at", { ascending: false }).limit(1000),
+        supabase.from("whatsapp_messages").select(columns).eq("direction", "in").order("sent_at", { ascending: false }).limit(1000),
+      ]);
+      if (all.error) throw all.error;
+      if (replies.error) throw replies.error;
+      return newestFirst([...(all.data ?? []), ...(replies.data ?? [])] as WhatsAppMessage[]);
     },
   });
 }
@@ -78,8 +88,9 @@ export function useWhatsAppMessages(phone: string | null | undefined) {
         .order("sent_at", { ascending: false })
         .limit(100);
       const columns = "id, wamid, direction, kind, body, sent_at, source";
-      let { data, error } = await read(`${columns}, picture_path`);
-      // Until the pictures update is applied, read the messages without them.
+      let { data, error } = await read(`${columns}, picture_path, media_name`);
+      // Until the files and pictures updates are applied, read the messages without them.
+      if (error && /media_name/.test(error.message ?? "")) ({ data, error } = await read(`${columns}, picture_path`));
       if (error && /picture_path/.test(error.message ?? "")) ({ data, error } = await read(columns));
       if (error) {
         if (notMigrated(error)) return [];

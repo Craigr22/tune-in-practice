@@ -14,8 +14,9 @@ import { WhatsAppHealth } from "@/components/admin/WhatsAppHealth";
 import { useBroadcastOutcomes, useDeliveryCounts } from "@/hooks/useWhatsAppDelivery";
 import { failureReason, OUTCOME_LABEL } from "@/lib/whatsappDelivery";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAddWhatsAppPicture, useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type AddedPicture, type SendResult } from "@/hooks/useWhatsAppSender";
-import { fill, PICTURE_TYPES, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
+import { useAddWhatsAppMedia, useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type AddedMedia, type SendResult } from "@/hooks/useWhatsAppSender";
+import { fill, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
+import { MEDIA } from "../../../supabase/functions/_shared/whatsappMedia";
 import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
 
 type View = "all" | "students" | "enquiries" | "former";
@@ -33,6 +34,13 @@ const defaultRule = (i: number): BlankRule => ({ source: i === 0 ? "first" : "fi
  * people, check the preview, send. Admins only.
  */
 /** Messages is the inbox (replies within 24 hours); Broadcasts sends a template to many people. */
+/** The picture, video or document added for a template's header, as the recipient will get it. */
+function HeaderFile({ file, wide = false }: { file: AddedMedia; wide?: boolean }) {
+  if (file.kind === "image") return <img src={file.preview} alt={wide ? "" : "The picture that will be sent"} className={wide ? "w-full rounded" : "h-32 max-w-full w-auto rounded border bg-muted object-contain"} />;
+  if (file.kind === "video") return <video src={file.preview} controls className={wide ? "w-full rounded" : "h-32 max-w-full rounded border bg-muted"} aria-label="The video that will be sent" />;
+  return <div className="rounded border bg-background px-3 py-2 text-sm">📄 {file.name}</div>;
+}
+
 export default function WhatsApp({ part = "messages" }: { part?: "messages" | "broadcasts" }) {
   const { people, loading } = usePeopleDatabase();
   const templatesQ = useWhatsAppTemplates();
@@ -51,10 +59,12 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
   const shape = template ? templateShape(template) : null;
   const vars = shape ? [...new Set([...shape.headerVars, ...shape.bodyVars])] : [];
   const [rules, setRules] = useState<Record<string, BlankRule>>({});
-  // A template with a picture header needs the picture with every send.
-  const [picture, setPicture] = useState<AddedPicture | null>(null);
+  // A template with a picture, video or document header needs that file with every send.
+  const headerKind = shape?.headerMedia ?? null;
+  const headerWhat = headerKind ? MEDIA[headerKind].label : "";
+  const [picture, setPicture] = useState<AddedMedia | null>(null);
   const [referenceBroken, setReferenceBroken] = useState(false);
-  const addPicture = useAddWhatsAppPicture();
+  const addPicture = useAddWhatsAppMedia("broadcasts");
   useEffect(() => {
     setRules(Object.fromEntries(vars.map((v, i) => [v, defaultRule(i)])));
     setPicture(null);
@@ -68,9 +78,9 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     e.target.value = "";
     if (!file) return;
     try {
-      setPicture(await addPicture.mutateAsync(file));
+      setPicture(await addPicture.mutateAsync({ file, only: headerKind }));
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't add the picture");
+      toast.error(err instanceof Error ? err.message : `Couldn't add the ${headerWhat}`);
     }
   };
   const setRule = (v: string, patch: Partial<BlankRule>) => setRules((r) => ({ ...r, [v]: { ...r[v], ...patch } }));
@@ -137,7 +147,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
 
   const blockers = [
     !template && "Choose a template",
-    shape?.headerImage && !picture && "Add the template's picture",
+    headerKind && !picture && `Add the template's ${headerWhat}`,
     template && vars.some((v) => rules[v]?.source === "fixed" && !rules[v]?.text.trim()) && "Fill in the text for every blank",
     template && recipients.some((r) => vars.some((v) => !r.values[v]?.trim())) && "Fill every blank for the selected recipients",
     !recipients.length && (mode === "trial" ? "Enter a valid trial phone number" : "Tick people and choose a valid send count"),
@@ -150,7 +160,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     setConfirm(false);
     if (!template) return;
     try {
-      const r = await send.mutateAsync({ template, recipients, picturePath: shape?.headerImage ? picture?.path : null });
+      const r = await send.mutateAsync({ template, recipients, media: headerKind ? picture : null });
       setResult(r);
       if (r.warning) toast.warning(r.warning);
       if (r.failed.length) toast.error(`Meta accepted ${r.sent}; ${r.failed.length} failed`);
@@ -229,17 +239,18 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
           </p>
         )}
 
-        {shape?.headerImage && (
+        {headerKind && (
           <div className="space-y-2">
-            <div className="text-sm text-muted-foreground">Picture</div>
+            <div className="text-sm text-muted-foreground capitalize">{headerWhat}</div>
             <p className="text-sm text-muted-foreground max-w-2xl">
-              This template has a picture, sent with every message. Add it here as a JPEG or PNG of up to 5 MB.
+              This template has a {headerWhat}, sent with every message. Add it here:{" "}
+              {headerKind === "image" ? "a JPEG or PNG of up to 5 MB" : headerKind === "video" ? "an MP4 of up to 16 MB" : "a PDF, Word, Excel or PowerPoint file of up to 16 MB; people see its file name"}.
               It is stored privately; Meta gets a link to it for a week, to fetch it when sending.
             </p>
             <div className="flex flex-wrap items-end gap-4">
               {picture ? (
-                <img src={picture.preview} alt="The picture that will be sent" className="h-32 max-w-full w-auto rounded border bg-muted object-contain" />
-              ) : approvedPicture && !referenceBroken ? (
+                <HeaderFile file={picture} />
+              ) : headerKind === "image" && approvedPicture && !referenceBroken ? (
                 <figure className="space-y-1">
                   <img src={approvedPicture} alt="The picture Meta approved with this template" onError={() => setReferenceBroken(true)} className="h-32 max-w-full w-auto rounded border bg-muted object-contain opacity-70" />
                   <figcaption className="text-xs text-muted-foreground">Approved with this picture. Add it again to send it.</figcaption>
@@ -247,9 +258,9 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
               ) : null}
               <Button asChild variant="outline" disabled={addPicture.isPending}>
                 <label className="cursor-pointer">
-                  <input type="file" accept={PICTURE_TYPES.join(",")} className="sr-only" onChange={onPicture} disabled={addPicture.isPending} />
+                  <input type="file" accept={Object.keys(MEDIA[headerKind].types).join(",")} className="sr-only" onChange={onPicture} disabled={addPicture.isPending} />
                   <ImagePlus className="w-4 h-4 mr-1.5" />
-                  {addPicture.isPending ? "Adding…" : picture ? "Change picture" : "Add picture"}
+                  {addPicture.isPending ? "Adding…" : picture ? `Change ${headerWhat}` : `Add ${headerWhat}`}
                 </label>
               </Button>
             </div>
@@ -373,9 +384,9 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
         {template && sample ? (
           <div className="max-w-md rounded-lg bg-muted border p-3 text-sm space-y-1">
             <div className="text-xs text-muted-foreground">What {sample.name} will get</div>
-            {shape?.headerImage && (picture
-              ? <img src={picture.preview} alt="" className="w-full rounded" />
-              : <div className="rounded border border-dashed bg-background p-6 text-center text-xs text-muted-foreground">Picture not added yet</div>)}
+            {headerKind && (picture
+              ? <HeaderFile file={picture} wide />
+              : <div className="rounded border border-dashed bg-background p-6 text-center text-xs text-muted-foreground first-letter:uppercase">{headerWhat} not added yet</div>)}
             {header && <div className="font-semibold">{fill(header, sample.values)}</div>}
             <div className="whitespace-pre-line">{fill(body, sample.values)}</div>
             {footer && <div className="text-xs text-muted-foreground">{footer}</div>}
@@ -410,7 +421,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
           <AlertDialogHeader>
             <AlertDialogTitle>Send “{template?.name}” to {recipients.length.toLocaleString()} {recipients.length === 1 ? "person" : "people"}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {shape?.headerImage && "Each message includes the picture shown in the preview. "}
+              {headerKind && `Each message includes the ${headerWhat} shown in the preview. `}
               Messages go out from BAM’s WhatsApp number and can’t be taken back. Meta may charge for template messages. Acceptance does not confirm delivery.
             </AlertDialogDescription>
           </AlertDialogHeader>

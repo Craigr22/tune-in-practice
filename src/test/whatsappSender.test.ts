@@ -56,7 +56,7 @@ describe("templates", () => {
   });
 
   it("reads a template's header and body blanks", () => {
-    expect(templateShape(template())).toEqual({ headerVars: ["1"], bodyVars: ["1", "2", "3"], headerImage: false, unsupported: null });
+    expect(templateShape(template())).toEqual({ headerVars: ["1"], bodyVars: ["1", "2", "3"], headerImage: false, headerMedia: null, unsupported: null });
   });
 
   it("sends a picture template, with the picture as its header", () => {
@@ -64,7 +64,7 @@ describe("templates", () => {
       { type: "HEADER", format: "IMAGE", example: { header_handle: ["https://scontent.whatsapp.net/sample.jpg"] } },
       { type: "BODY", text: "Happy new year, {{1}}!" },
     ] });
-    expect(templateShape(pictured)).toEqual({ headerVars: [], bodyVars: ["1"], headerImage: true, unsupported: null });
+    expect(templateShape(pictured)).toEqual({ headerVars: [], bodyVars: ["1"], headerImage: true, headerMedia: "image", unsupported: null });
     const link = "https://abc.supabase.co/storage/v1/object/sign/whatsapp_media/broadcasts/x.jpg?token=t";
     expect(templatePayload(pictured, { "1": "Asha" }, link).components).toEqual([
       { type: "header", parameters: [{ type: "image", image: { link } }] },
@@ -91,11 +91,24 @@ describe("templates", () => {
     expect(isPicturePath(null)).toBe(false);
   });
 
-  it("won't send templates that need more than text or a picture", () => {
-    expect(templateShape(template({ components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi" }] })).unsupported)
-      .toBe("It has a video header");
-    expect(templateShape(template({ components: [{ type: "HEADER", format: "DOCUMENT" }, { type: "BODY", text: "Hi" }] })).unsupported)
-      .toBe("It has a document header");
+  it("sends a video or document template, with the file as its header", () => {
+    const video = template({ components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi" }] });
+    const doc = template({ components: [{ type: "HEADER", format: "DOCUMENT" }, { type: "BODY", text: "Hi" }] });
+    expect(templateShape(video)).toMatchObject({ headerMedia: "video", headerImage: false, unsupported: null });
+    expect(templateShape(doc)).toMatchObject({ headerMedia: "document", unsupported: null });
+    expect(templatePayload(video, {}, "https://x/v.mp4").components).toEqual([
+      { type: "header", parameters: [{ type: "video", video: { link: "https://x/v.mp4" } }] },
+    ]);
+    expect(templatePayload(doc, {}, "https://x/d.pdf", "Fees 2027.pdf").components).toEqual([
+      { type: "header", parameters: [{ type: "document", document: { link: "https://x/d.pdf", filename: "Fees 2027.pdf" } }] },
+    ]);
+    expect(() => templatePayload(video, {})).toThrow(/needs a video/);
+    expect(() => templatePayload(doc, {})).toThrow(/needs a document/);
+  });
+
+  it("won't send templates that need more than text or a file", () => {
+    expect(templateShape(template({ components: [{ type: "HEADER", format: "LOCATION" }, { type: "BODY", text: "Hi" }] })).unsupported)
+      .toBe("It has a location header");
     expect(templateShape(template({ components: [{ type: "BODY", text: "Hi" }, { type: "BUTTONS", buttons: [{ type: "URL", url: "https://x.in/{{1}}" }] }] })).unsupported)
       .toMatch(/link button/);
     expect(templateShape(template({ components: [{ type: "BODY", text: "Hi" }, { type: "BUTTONS", buttons: [{ type: "URL", url: "https://x.in" }] }] })).unsupported)

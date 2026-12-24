@@ -1,7 +1,9 @@
-// Sending a WhatsApp template to a group of people the admin picked.
+// Sending a WhatsApp template to a group of people the admin picked, and
+// replying to one person with words or a file.
 //
 // Lists the number's approved templates, then sends one to each person with
-// their own values in its blanks (and the picture, for a template with one),
+// their own values in its blanks (and the picture, video or document, for a
+// template whose header has one),
 // recording who got it and who didn't. Each
 // enquiry it reaches is noted in that enquiry's history as contact.
 //
@@ -14,30 +16,59 @@ import { z } from "npm:zod@3";
 import { gatewayMissing, listTemplates, meta, ProviderError } from "../_shared/whatsappGateway.ts";
 import { replyWindowOpen } from "../_shared/whatsappReply.ts";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-import { fill, isPicturePath, PICTURE_BUCKET, PICTURE_LINK_SECONDS, PICTURE_MAX_BYTES, PICTURE_TYPES, templatePayload, templateShape, toWhatsAppNumber } from "../_shared/whatsappTemplates.ts";
+import { fill, PICTURE_BUCKET, PICTURE_LINK_SECONDS, templatePayload, templateShape, toWhatsAppNumber } from "../_shared/whatsappTemplates.ts";
+import { documentName, isMediaPath, MEDIA, mediaKindOfPath, mediaObject, type MediaKind } from "../_shared/whatsappMedia.ts";
 
 const MAX_RECIPIENTS = 1000;
 /** Messages in flight at once: well inside Meta's limit, and kind to the function's time. */
 const AT_ONCE = 10;
 
 /**
- * Why Meta won't be able to fetch the picture, or null when it can. Checked
+ * Why Meta won't be able to fetch the file, or null when it can. Checked
  * once before anything goes out: Meta accepts a message first and fetches
- * the picture later, so a bad link only shows up as every message failing.
+ * the file later, so a bad link only shows up as every message failing.
  */
-async function pictureProblem(link: string): Promise<string | null> {
+async function mediaProblem(link: string, kind: MediaKind): Promise<string | null> {
+  const what = MEDIA[kind].label;
   try {
     const res = await fetch(link);
     const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const size = Number(res.headers.get("content-length") ?? 0);
     await res.body?.cancel();
-    if (!res.ok) return `The picture's link doesn't open (${res.status}). Add the picture again`;
-    if (!PICTURE_TYPES.includes(type)) return "The picture must be a JPEG or PNG";
-    if (size > PICTURE_MAX_BYTES) return "The picture must be 5 MB or smaller";
+    if (!res.ok) return `The ${what}'s link doesn't open (${res.status}). Add the ${what} again`;
+    if (!(type in MEDIA[kind].types)) return `That ${what} isn't a kind WhatsApp takes`;
+    if (size > MEDIA[kind].maxBytes) return `The ${what} must be ${MEDIA[kind].maxBytes / 1024 / 1024} MB or smaller`;
     return null;
   } catch {
-    return "The picture's link couldn't be checked. Try again";
+    return `The ${what}'s link couldn't be checked. Try again`;
   }
+}
+
+/**
+ * A signed link Meta can fetch a stored file from, or why there isn't one.
+ * Only names the portal gave are signed.
+ */
+async function signedMedia(db: ReturnType<typeof serviceClient>, path: string, kind: MediaKind): Promise<{ link: string } | { error: string }> {
+  const what = MEDIA[kind].label;
+  const { data: signed, error } = await db.storage.from(PICTURE_BUCKET).createSignedUrl(path, PICTURE_LINK_SECONDS);
+  if (error || !signed?.signedUrl) {
+    if (/bucket not found/i.test(error?.message ?? "")) return { error: "Sending files isn't switched on yet: the database update hasn't been applied. Nothing was sent" };
+    return { error: `The ${what} couldn't be found. Add it again` };
+  }
+  const problem = await mediaProblem(signed.signedUrl, kind);
+  return problem ? { error: problem } : { link: signed.signedUrl };
+}
+
+/** Save sent messages; before the update that adds media_name, save them without it. */
+async function saveMessages(db: ReturnType<typeof serviceClient>, rows: Record<string, unknown>[], upsert = false) {
+  const write = (r: Record<string, unknown>[]) => upsert
+    ? db.from("whatsapp_messages").upsert(r, { onConflict: "wamid", ignoreDuplicates: true })
+    : db.from("whatsapp_messages").insert(r);
+  const { error } = await write(rows);
+  if (error && /media_name/.test(error.message ?? "")) {
+    return (await write(rows.map(({ media_name: _drop, ...rest }) => rest))).error;
+  }
+  return error;
 }
 
 const RecipientSchema = z.object({
@@ -49,8 +80,9 @@ const BodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("templates") }),
   z.object({ action: z.literal("connection") }),
   z.object({ action: z.literal("health") }),
-  z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().min(1).max(4096) }),
-  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture_path: z.string().max(200).nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
+  // Words, a file, or a file with words as its caption.
+  z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().max(4096).optional().default(""), media_path: z.string().max(200).nullable().optional(), media_name: z.string().max(240).nullable().optional() }),
+  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture_path: z.string().max(200).nullable().optional(), media_name: z.string().max(240).nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
 ]);
 
 interface Recipient {
@@ -107,12 +139,37 @@ Deno.serve(async (req) => {
         .eq("contact_phone", to).eq("phone_number_id", phone.id).eq("direction", "in").order("sent_at", { ascending: false }).limit(1).maybeSingle();
       if (readError) throw readError;
       if (!replyWindowOpen(incoming?.sent_at)) return json({ error: "No incoming message within the last 24 hours. Send an approved template instead." }, 400);
-      const sent = await meta("messages", { method: "POST", body: JSON.stringify({ messaging_product: "whatsapp", to, type: "text", text: { body: input.text } }) });
-      const wamid = sent.messages?.[0]?.id;
-      if (!wamid) throw new Error("WhatsApp returned no message reference");
-      const { error: savedError } = await db.from("whatsapp_messages").insert({ wamid, phone_number_id: phone.id, direction: "out", contact_phone: to, kind: "text", body: input.text, sent_at: new Date().toISOString(), source: "live" });
-      if (savedError) return json({ ok: true, wamid, warning: "Meta accepted the reply, but its local record could not be saved. Do not resend." });
-      return json({ ok: true, wamid });
+      const text = input.text ?? "";
+      const path = input.media_path ?? null;
+      if (!text && !path) return json({ error: "Write a reply or add a file" }, 400);
+      const sendAndKeep = async (message: Record<string, unknown>, row: Record<string, unknown>) => {
+        const sent = await meta("messages", { method: "POST", body: JSON.stringify({ messaging_product: "whatsapp", to, ...message }) });
+        const wamid = sent.messages?.[0]?.id as string | undefined;
+        if (!wamid) throw new Error("WhatsApp returned no message reference");
+        const savedError = await saveMessages(db, [{ wamid, phone_number_id: phone.id, direction: "out", contact_phone: to, sent_at: new Date().toISOString(), source: "live", ...row }]);
+        return { wamid, saved: !savedError };
+      };
+      if (!path) {
+        const r = await sendAndKeep({ type: "text", text: { body: text } }, { kind: "text", body: text });
+        if (!r.saved) return json({ ok: true, wamid: r.wamid, warning: "Meta accepted the reply, but its local record could not be saved. Do not resend." });
+        return json({ ok: true, wamid: r.wamid });
+      }
+      const kind = isMediaPath(path) ? mediaKindOfPath(path) : null;
+      if (!kind) return json({ error: "Add the file from the portal" }, 400);
+      // Audio can't carry a caption, so its words follow as their own message.
+      const caption = kind === "audio" ? "" : text;
+      if (caption.length > 1024) return json({ error: "A caption can be at most 1,024 characters. Shorten it, or send the words separately" }, 400);
+      const file = await signedMedia(db, path, kind);
+      if ("error" in file) return json({ error: file.error }, 400);
+      const name = kind === "document" ? documentName(input.media_name) : null;
+      const first = await sendAndKeep(
+        { type: kind, [kind]: mediaObject(kind, file.link, caption, name) },
+        { kind, body: caption || null, picture_path: path, ...(name ? { media_name: name } : {}) },
+      );
+      let saved = first.saved;
+      if (kind === "audio" && text) saved = (await sendAndKeep({ type: "text", text: { body: text } }, { kind: "text", body: text })).saved && saved;
+      if (!saved) return json({ ok: true, wamid: first.wamid, warning: "Meta accepted the reply, but its local record could not be saved. Do not resend." });
+      return json({ ok: true, wamid: first.wamid });
     }
 
     if (action === "templates") {
@@ -140,21 +197,20 @@ Deno.serve(async (req) => {
       if (template.status !== "APPROVED") return json({ error: `That template is ${template.status.toLowerCase()}, not approved` }, 400);
       const shape = templateShape(template);
       if (shape.unsupported) return json({ error: `This template can't be sent from the portal: ${shape.unsupported.toLowerCase()}` }, 400);
-      // The picture stays in a private bucket; Meta gets a signed link to it.
+      // The header's picture, video or document stays in a private bucket;
+      // Meta gets a signed link to it.
       let picturePath: string | null = null;
       let picture: string | null = null;
-      if (shape.headerImage) {
+      const headerKind = shape.headerMedia;
+      const fileName = headerKind === "document" ? documentName(input.media_name) : null;
+      if (headerKind) {
+        const what = MEDIA[headerKind].label;
         picturePath = input.picture_path ?? null;
-        if (!picturePath) return json({ error: "This template has a picture. Add it before sending" }, 400);
-        if (!isPicturePath(picturePath)) return json({ error: "Add the picture from the portal" }, 400);
-        const { data: signed, error: signError } = await db.storage.from(PICTURE_BUCKET).createSignedUrl(picturePath, PICTURE_LINK_SECONDS);
-        if (signError || !signed?.signedUrl) {
-          if (/bucket not found/i.test(signError?.message ?? "")) return json({ error: "Sending pictures isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
-          return json({ error: "The picture couldn't be found. Add it again" }, 400);
-        }
-        picture = signed.signedUrl;
-        const problem = await pictureProblem(picture);
-        if (problem) return json({ error: problem }, 400);
+        if (!picturePath) return json({ error: `This template has a ${what}. Add it before sending` }, 400);
+        if (!isMediaPath(picturePath) || mediaKindOfPath(picturePath) !== headerKind) return json({ error: `Add the template's ${what} from the portal` }, 400);
+        const file = await signedMedia(db, picturePath, headerKind);
+        if ("error" in file) return json({ error: file.error }, 400);
+        picture = file.link;
       }
       const needed = [...shape.headerVars, ...shape.bodyVars];
       const phone = await meta("phone_number?fields=display_phone_number");
@@ -169,7 +225,7 @@ Deno.serve(async (req) => {
         ...(picturePath ? { picture_path: picturePath } : {}),
       }).select("id").single();
       if (bErr && picturePath && /picture_path/.test(bErr.message ?? "")) {
-        return json({ error: "Sending pictures isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
+        return json({ error: "Sending files isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
       }
       if (bErr) throw bErr;
 
@@ -188,7 +244,7 @@ Deno.serve(async (req) => {
               recipient_type: "individual",
               to,
               type: "template",
-              template: templatePayload(template, r.values, picture),
+              template: templatePayload(template, r.values, picture, fileName),
             }),
           });
           const wamid = sent?.messages?.[0]?.id;
@@ -210,11 +266,12 @@ Deno.serve(async (req) => {
       if (summaryError) warnings.push("The broadcast summary could not be updated.");
       const valuesByPhone = new Map(list.map((r) => [toWhatsAppNumber(r.phone), r.values]));
       for (let i = 0; i < sent.length; i += 500) {
-        const { error } = await db.from("whatsapp_messages").upsert(sent.slice(i, i + 500).map((r) => ({
+        const error = await saveMessages(db, sent.slice(i, i + 500).map((r) => ({
           wamid: r.wamid, phone_number_id: phone.id, direction: "out", contact_phone: toWhatsAppNumber(r.phone),
           contact_name: r.name ?? null, kind: "template", body: fill(body, valuesByPhone.get(toWhatsAppNumber(r.phone)) ?? {}),
           sent_at: new Date().toISOString(), source: "live", ...(picturePath ? { picture_path: picturePath } : {}),
-        })), { onConflict: "wamid", ignoreDuplicates: true });
+          ...(fileName ? { media_name: fileName } : {}),
+        })), true);
         if (error) warnings.push("Some accepted messages could not be saved in Messages; do not resend them.");
       }
 

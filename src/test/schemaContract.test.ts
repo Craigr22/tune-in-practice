@@ -99,7 +99,7 @@ const COLUMNS: Record<string, string[]> = {
   weekly_plan_sessions: ["completed_at", "warmup_completed", "scheduled_date"],
   user_profiles: ["last_seen_at"],
   batch_plan_shifts: ["weeks", "reason"],
-  whatsapp_messages: ["picture_path"],
+  whatsapp_messages: ["picture_path", "media_name"],
   whatsapp_broadcasts: ["picture_path"],
 };
 
