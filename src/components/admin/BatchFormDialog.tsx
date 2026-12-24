@@ -48,6 +48,7 @@ type BatchRow = {
   max_age?: number | null;
   open_for_booking?: boolean;
   on_website?: boolean;
+  release_in_halves?: boolean;
 };
 
 const blank = {
@@ -66,6 +67,7 @@ const blank = {
   max_age: "",
   open_for_booking: true,
   on_website: false,
+  release_in_halves: true,
 };
 
 /**
@@ -138,6 +140,7 @@ export default function BatchFormDialog({
               max_age: batch.max_age == null ? "" : String(batch.max_age),
               open_for_booking: batch.open_for_booking ?? true,
               on_website: batch.on_website ?? false,
+              release_in_halves: batch.release_in_halves ?? true,
             }
           : withEarlyMusic({ ...blank, semester_start: todayLocalIso(), instrument_id: instrumentId ?? "" }, instruments),
       );
@@ -200,6 +203,7 @@ export default function BatchFormDialog({
       // Before the database update a class loads without ages; it keeps
       // none rather than failing the save.
       ...(!batch || "min_age" in batch ? ages : {}),
+      ...(!batch || "release_in_halves" in batch ? { release_in_halves: form.release_in_halves } : {}),
       // A class loaded without these (before the database update) keeps
       // whatever it has, rather than being reset.
       ...(!batch || "open_for_booking" in batch
@@ -324,6 +328,17 @@ export default function BatchFormDialog({
             <span>Show on website<span className="block text-xs text-muted-foreground">Publish in the public weekly timetable for violin, guitar or ukulele.</span></span>
             <Switch checked={form.on_website} onCheckedChange={v=>setForm({...form,on_website:v})} />
           </label>}
+          {(!batch || "release_in_halves" in batch) && (
+            <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
+              <span>
+                <span className="font-medium">Release places in two halves</span>
+                <span className="block text-xs text-muted-foreground">
+                  The website offers half the places first ({Math.ceil(Number(form.max_students || 0) / 2)} of {Number(form.max_students || 0)}), and the rest once that half is down to its last place.
+                </span>
+              </span>
+              <Switch checked={form.release_in_halves} onCheckedChange={(v) => setForm({ ...form, release_in_halves: v })} />
+            </label>
+          )}
           <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
             <span>
               <span className="font-medium">Taking new students</span>

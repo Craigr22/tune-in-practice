@@ -225,6 +225,17 @@ export const BOOKING_STATUS: Record<TrialBooking["status"], string> = {
   cancelled: "Cancelled",
 };
 
+/**
+ * How many places the website offers for a class, as website_timetable()
+ * works it out: with halves on, the first half while it has more than one
+ * place left, then the rest. Keep the two in step.
+ */
+export function websitePlaces(capacity: number, taken: number, halves: boolean): { left: number; firstHalf: boolean } {
+  const all = Math.max(capacity - taken, 0);
+  const firstHalf = Math.ceil(capacity / 2) - taken;
+  return halves && capacity > 0 && firstHalf > 1 ? { left: firstHalf, firstHalf: true } : { left: all, firstHalf: false };
+}
+
 /** How full a class is, in words. */
 export function placesLine(taken: number, places: number, noun = "places"): string {
   if (!places) return `${taken} booked`;
