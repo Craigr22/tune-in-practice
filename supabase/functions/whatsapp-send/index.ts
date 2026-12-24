@@ -82,8 +82,41 @@ const BodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("health") }),
   // Words, a file, or a file with words as its caption.
   z.object({ action: z.literal("reply"), phone: z.string().max(30).refine((p) => !!toWhatsAppNumber(p), "Invalid phone number"), text: z.string().trim().max(4096).optional().default(""), media_path: z.string().max(200).nullable().optional(), media_name: z.string().max(240).nullable().optional() }),
-  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture_path: z.string().max(200).nullable().optional(), media_name: z.string().max(240).nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
+  z.object({ action: z.literal("send"), template: z.object({ name: z.string().regex(/^[a-z0-9_]+$/).max(512), language: z.string().regex(/^[a-zA-Z_]+$/).max(20) }), picture_path: z.string().max(200).nullable().optional(), media_name: z.string().max(240).nullable().optional(), campaign_id: z.string().uuid().nullable().optional(), recipients: z.array(RecipientSchema).min(1).max(MAX_RECIPIENTS) }),
 ]);
+
+interface Campaign {
+  id: string;
+  template_name: string;
+  language: string;
+  picture_path: string | null;
+  media_name: string | null;
+  stage_size: number;
+  stages: number;
+  sent: number;
+  failed: number;
+}
+
+/** Every number a campaign has already tried, so nobody gets it twice. */
+async function campaignNumbers(db: ReturnType<typeof serviceClient>, campaignId: string): Promise<Set<string>> {
+  const { data: stages, error } = await db.from("whatsapp_broadcasts").select("id").eq("campaign_id", campaignId);
+  if (error) throw error;
+  const ids = (stages ?? []).map((b: { id: string }) => b.id);
+  const tried = new Set<string>();
+  for (let i = 0; i < ids.length; i += 50) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error: readError } = await db.from("whatsapp_broadcast_recipients").select("phone")
+        .in("broadcast_id", ids.slice(i, i + 50)).order("id").range(from, from + 999);
+      if (readError) throw readError;
+      for (const r of data ?? []) {
+        const n = toWhatsAppNumber(r.phone);
+        if (n) tried.add(n);
+      }
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return tried;
+}
 
 interface Recipient {
   name?: string;
@@ -178,15 +211,41 @@ Deno.serve(async (req) => {
     }
 
     if (input.action === "send") {
-      const templateRef = input.template;
-      const recipients = input.recipients;
       if (s.missing.length) return json({ error: `WhatsApp sending isn't set up yet (${s.missing.join(", ")} missing)` }, 400);
+      // A campaign's stage: claim it, so two stages can't go out at once.
+      let campaign: Campaign | null = null;
+      if (input.campaign_id) {
+        const claimed = await db.from("whatsapp_campaigns").update({ status: "sending", updated_at: new Date().toISOString() })
+          .eq("id", input.campaign_id).in("status", ["ready", "paused"]).select("*").maybeSingle();
+        if (claimed.error) {
+          if (/whatsapp_campaigns/.test(claimed.error.message ?? "")) return json({ error: "Campaigns need this update's database changes. Ask Lovable to apply the latest migration. Nothing was sent" }, 400);
+          throw claimed.error;
+        }
+        if (!claimed.data) return json({ error: "This campaign isn't waiting at a checkpoint: a stage is already going out, or it was stopped or finished. Nothing was sent" }, 409);
+        campaign = claimed.data as Campaign;
+      }
+      try {
+      // A campaign sends what it was set up with, not what the page says now.
+      const templateRef = campaign ? { name: campaign.template_name, language: campaign.language } : input.template;
+      const recipients = input.recipients;
       const seen = new Set<string>();
-      const list = recipients.filter((r) => {
+      let list = recipients.filter((r) => {
         const number = toWhatsAppNumber(r.phone);
         if (!number || seen.has(number)) return false;
         seen.add(number); return true;
       }) as Recipient[];
+      let skipped = 0;
+      if (campaign) {
+        // Nobody gets the same campaign twice, and a stage never runs past its checkpoint.
+        const tried = await campaignNumbers(db, campaign.id);
+        const fresh = list.filter((r) => !tried.has(toWhatsAppNumber(r.phone)!));
+        skipped = list.length - fresh.length;
+        list = fresh.slice(0, campaign.stage_size);
+        if (!list.length) {
+          await db.from("whatsapp_campaigns").update({ status: "done", updated_at: new Date().toISOString() }).eq("id", campaign.id);
+          return json({ ok: true, sent: 0, failed: [], skipped, done: true });
+        }
+      }
       if (!list.length) return json({ error: "Nobody to send to" }, 400);
       if (list.length > MAX_RECIPIENTS) return json({ error: `Send to at most ${MAX_RECIPIENTS} people at a time` }, 400);
 
@@ -202,10 +261,10 @@ Deno.serve(async (req) => {
       let picturePath: string | null = null;
       let picture: string | null = null;
       const headerKind = shape.headerMedia;
-      const fileName = headerKind === "document" ? documentName(input.media_name) : null;
+      const fileName = headerKind === "document" ? documentName(campaign ? campaign.media_name : input.media_name) : null;
       if (headerKind) {
         const what = MEDIA[headerKind].label;
-        picturePath = input.picture_path ?? null;
+        picturePath = (campaign ? campaign.picture_path : input.picture_path) ?? null;
         if (!picturePath) return json({ error: `This template has a ${what}. Add it before sending` }, 400);
         if (!isMediaPath(picturePath) || mediaKindOfPath(picturePath) !== headerKind) return json({ error: `Add the template's ${what} from the portal` }, 400);
         const file = await signedMedia(db, picturePath, headerKind);
@@ -223,6 +282,7 @@ Deno.serve(async (req) => {
         preview: fill(body, list[0].values),
         total: list.length,
         ...(picturePath ? { picture_path: picturePath } : {}),
+        ...(campaign ? { campaign_id: campaign.id } : {}),
       }).select("id").single();
       if (bErr && picturePath && /picture_path/.test(bErr.message ?? "")) {
         return json({ error: "Sending files isn't switched on yet: the database update hasn't been applied. Nothing was sent" }, 400);
@@ -287,13 +347,27 @@ Deno.serve(async (req) => {
         }
       }
 
+      // The stage is done: the campaign waits at this checkpoint.
+      if (campaign) {
+        const { error: campaignError } = await db.from("whatsapp_campaigns").update({
+          status: "paused", updated_at: new Date().toISOString(), stages: campaign.stages + 1,
+          sent: campaign.sent + sent.length, failed: campaign.failed + (results.length - sent.length),
+        }).eq("id", campaign.id);
+        if (campaignError) warnings.push("The campaign's totals could not be updated.");
+      }
+
       return json({
         ok: true,
         broadcast_id: broadcast.id,
         sent: sent.length,
+        skipped,
         warning: warnings.length ? [...new Set(warnings)].join(" ") : undefined,
         failed: results.filter((r) => r.status === "failed").map((r) => ({ name: r.name, phone: r.phone, error: r.error })),
       });
+      } finally {
+        // However the stage ended, the campaign isn't left stuck "sending".
+        if (campaign) await db.from("whatsapp_campaigns").update({ status: "paused", updated_at: new Date().toISOString() }).eq("id", campaign.id).eq("status", "sending");
+      }
     }
 
     return json({ error: "Unknown action" }, 400);

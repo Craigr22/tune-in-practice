@@ -1,4 +1,5 @@
 import { type ChangeEvent, useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ImagePlus, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
@@ -17,7 +18,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAddWhatsAppMedia, useWhatsAppStatus, useBroadcasts, useSendTemplate, useWhatsAppTemplates, type AddedMedia, type SendResult } from "@/hooks/useWhatsAppSender";
 import { fill, templateShape, type Template } from "../../../supabase/functions/_shared/whatsappTemplates";
 import { MEDIA } from "../../../supabase/functions/_shared/whatsappMedia";
-import { limitRecipients, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
+import { limitRecipients, matchesAudience, nextStage, recipientsFor, toWhatsAppNumber, VALUE_SOURCES, type BlankRule, type ValueSource } from "@/lib/broadcast";
+import { useCreateCampaign, useSendStage } from "@/hooks/useCampaigns";
 
 type View = "all" | "students" | "enquiries" | "former";
 const SHOW = 200;
@@ -46,7 +48,14 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
   const templatesQ = useWhatsAppTemplates();
   const send = useSendTemplate();
   const connection = useWhatsAppStatus();
-  const [mode, setMode] = useState("selection");
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  // Selected people, a trial number, or a campaign sent in stages.
+  const [mode, setMode] = useState(searchParams.has("campaign") ? "campaign" : "selection");
+  const [campaignName, setCampaignName] = useState("");
+  const [stageSize, setStageSize] = useState("500");
+  const createCampaign = useCreateCampaign();
+  const sendStage = useSendStage();
   const [sendCount, setSendCount] = useState("");
   const [trialPhone, setTrialPhone] = useState("");
   const [trialName, setTrialName] = useState("");
@@ -97,11 +106,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     const term = q.trim().toLowerCase();
     const digits = term.replace(/\D/g, "");
     return people.filter((p) => {
-      if (view === "students" && p.kind !== "student" && p.kind !== "unplaced") return false;
-      if (view === "enquiries" && p.kind !== "enquiry") return false;
-      if (view === "former" && p.kind !== "former") return false;
-      if (status && p.status !== status) return false;
-      if (course && !(p.what + " " + (p.enquiry?.course ?? "")).toLowerCase().includes(course.toLowerCase())) return false;
+      if (!matchesAudience(p, { view, status, course })) return false;
       if (term && !p.name.toLowerCase().includes(term) && !(digits.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(digits))) return false;
       return true;
     });
@@ -136,8 +141,16 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     rule.source === "first" ? trialName.trim().split(/\s+/)[0] || rule.text.trim()
     : rule.source === "name" || rule.source === "parent" ? trialName.trim() || rule.text.trim()
     : rule.text.trim()]));
+  // A campaign goes to everyone matching the filters, a stage at a time.
+  const stageNumber = Number(stageSize);
+  const stageOk = Number.isInteger(stageNumber) && stageNumber >= 1 && stageNumber <= MAX;
+  const firstStage = useMemo(
+    () => (mode === "campaign" ? nextStage(people, { view, status, course }, rules, new Set(), stageOk ? stageNumber : 0) : null),
+    [mode, people, view, status, course, rules, stageOk, stageNumber],
+  );
   const recipients = mode === "trial"
     ? toWhatsAppNumber(trialPhone) ? [{ name: trialName.trim() || "Trial recipient", phone: trialPhone, student_id: null, enquiry_id: null, values: trialValues }] : []
+    : mode === "campaign" ? firstStage?.stage ?? []
     : limitRecipients(plan.recipients, sendCount === "" ? null : Number(sendCount));
   const sample = recipients[0];
   const header = template?.components.find((c) => c.type === "HEADER")?.text;
@@ -150,7 +163,9 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
     headerKind && !picture && `Add the template's ${headerWhat}`,
     template && vars.some((v) => rules[v]?.source === "fixed" && !rules[v]?.text.trim()) && "Fill in the text for every blank",
     template && recipients.some((r) => vars.some((v) => !r.values[v]?.trim())) && "Fill every blank for the selected recipients",
-    !recipients.length && (mode === "trial" ? "Enter a valid trial phone number" : "Tick people and choose a valid send count"),
+    mode === "campaign" && !campaignName.trim() && "Name the campaign",
+    mode === "campaign" && !stageOk && `Choose a checkpoint from 1 to ${MAX} people`,
+    !recipients.length && (mode === "trial" ? "Enter a valid trial phone number" : mode === "campaign" ? "Nobody with a WhatsApp number matches these filters" : "Tick people and choose a valid send count"),
     recipients.length > MAX && `Send to at most ${MAX} people at a time`,
   ].filter(Boolean) as string[];
 
@@ -159,6 +174,27 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
   const doSend = async () => {
     setConfirm(false);
     if (!template) return;
+    if (mode === "campaign") {
+      try {
+        const campaign = await createCampaign.mutateAsync({
+          name: campaignName.trim(),
+          template_name: template.name,
+          language: template.language,
+          rules,
+          audience: { view, status, course },
+          picture_path: headerKind ? picture?.path ?? null : null,
+          media_name: headerKind ? picture?.name ?? null : null,
+          stage_size: stageNumber,
+        });
+        const r = await sendStage.mutateAsync({ campaign, recipients });
+        toast.success(`Meta accepted ${r.sent}${r.failed.length ? `; ${r.failed.length} failed` : ""}. “${campaign.name}” is waiting at its first checkpoint in Marketing.`);
+        if (r.warning) toast.warning(r.warning);
+        navigate("/admin/whatsapp/marketing");
+      } catch (e: any) {
+        toast.error(e?.message ?? "Couldn't start the campaign");
+      }
+      return;
+    }
     try {
       const r = await send.mutateAsync({ template, recipients, media: headerKind ? picture : null });
       setResult(r);
@@ -292,7 +328,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
       </section>
 
       <Tabs value={mode} onValueChange={setMode}>
-        <TabsList><TabsTrigger value="selection">Selected people</TabsTrigger><TabsTrigger value="trial">Trial number</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="selection">Selected people</TabsTrigger><TabsTrigger value="campaign">Campaign in stages</TabsTrigger><TabsTrigger value="trial">Trial number</TabsTrigger></TabsList>
       </Tabs>
       {mode === "trial" && <section className="border-t pt-4 space-y-3">
         <h2 className="font-medium">Trial recipient</h2>
@@ -301,16 +337,22 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
           <Input aria-label="Trial recipient name" placeholder="Name (optional)" value={trialName} maxLength={255} onChange={(e) => setTrialName(e.target.value)} className="max-w-xs" />
         </div>
       </section>}
-      {mode === "selection" && <>
+      {(mode === "selection" || mode === "campaign") && <>
       {/* 2 · the people */}
       <section className="border-t pt-4 space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="font-medium">2 · People</div>
-          <div className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{plan.recipients.length.toLocaleString()}</span> selected numbers
-            {plan.shared > 0 && ` · ${plan.shared} share a number with someone ticked`}
-            {picked.size > 0 && <> · <button className="underline" onClick={() => setPicked(new Set())}>untick everyone</button></>}
-          </div>
+          {mode === "campaign" ? (
+            <div className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{(firstStage?.audience ?? 0).toLocaleString()}</span> people match these filters
+            </div>
+          ) : (
+            <div className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{plan.recipients.length.toLocaleString()}</span> selected numbers
+              {plan.shared > 0 && ` · ${plan.shared} share a number with someone ticked`}
+              {picked.size > 0 && <> · <button className="underline" onClick={() => setPicked(new Set())}>untick everyone</button></>}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-1">
           {tab("all", "Everyone")}
@@ -319,7 +361,7 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
           {tab("former", "Former students")}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Input placeholder="Search name or phone" value={q} onChange={(e) => { setQ(e.target.value); setLimit(SHOW); }} className="max-w-xs" />
+          {mode === "selection" && <Input placeholder="Search name or phone" value={q} onChange={(e) => { setQ(e.target.value); setLimit(SHOW); }} className="max-w-xs" />}
           <select value={course} onChange={(e) => setCourse(e.target.value)} className={select}>
             <option value="">All courses</option>
             {COURSES.map((c) => <option key={c}>{c}</option>)}
@@ -330,10 +372,37 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
               {ENQUIRY_STATUSES.filter((s) => s.key !== "joined").map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
             </select>
           )}
-          <Button variant="outline" onClick={selectAll}>Tick all {shown.length.toLocaleString()} shown</Button>
-          <Button variant="ghost" onClick={clearShown}>Untick shown</Button>
+          {mode === "selection" && <>
+            <Button variant="outline" onClick={selectAll}>Tick all {shown.length.toLocaleString()} shown</Button>
+            <Button variant="ghost" onClick={clearShown}>Untick shown</Button>
+          </>}
         </div>
 
+        {mode === "campaign" && (
+          <div className="rounded-lg border p-4 space-y-3 max-w-2xl">
+            <div className="flex flex-wrap gap-3">
+              <label className="text-sm font-medium space-y-1">
+                <span className="block">Campaign name</span>
+                <Input value={campaignName} maxLength={120} placeholder="e.g. New year violin" onChange={(e) => setCampaignName(e.target.value)} className="w-64" />
+              </label>
+              <label className="text-sm font-medium space-y-1">
+                <span className="block">Stop after every</span>
+                <span className="flex items-center gap-2">
+                  <Input type="number" min={1} max={MAX} value={stageSize} onChange={(e) => setStageSize(e.target.value)} className="w-28" aria-label="People per stage" />
+                  <span className="font-normal text-muted-foreground">people</span>
+                </span>
+              </label>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              The first {stageOk ? stageNumber.toLocaleString() : "stage"} get it now. Then it stops at that checkpoint until you
+              send the next stage from Marketing → Campaigns, after seeing how many were reached and read. People who said
+              they're not interested are left out, nobody gets it twice, and anyone who matches these filters later joins the
+              next stage.
+            </p>
+          </div>
+        )}
+
+        {mode === "selection" && <>
         <div className="border rounded-lg overflow-x-auto max-h-[28rem] overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted sticky top-0">
@@ -370,13 +439,14 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
             <Button variant="outline" onClick={() => setLimit((l) => l + 500)}>Show more ({(shown.length - limit).toLocaleString()} left)</Button>
           </div>
         )}
+        </>}
       </section>
 
-      <div className="flex flex-wrap items-center gap-3">
+      {mode === "selection" && <div className="flex flex-wrap items-center gap-3">
         <label htmlFor="send-count" className="text-sm font-medium">Send to the first</label>
         <Input id="send-count" type="number" min={1} max={Math.min(MAX, plan.recipients.length)} value={sendCount} placeholder="All selected" className="w-36" onChange={(e) => setSendCount(e.target.value)} />
         <span className="text-sm text-muted-foreground">of {plan.recipients.length.toLocaleString()} selected numbers, in list order</span>
-      </div>
+      </div>}
       </>}
       {/* 3 · check and send */}
       <section className="border-t pt-4 space-y-3">
@@ -393,12 +463,14 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
             {buttons.length > 0 && <div className="pt-1 flex flex-wrap gap-1">{buttons.map((b, i) => <span key={i} className="text-xs border rounded px-2 py-0.5 bg-background">{b.text}</span>)}</div>}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">Choose a template and tick some people to see a preview.</p>
+          <p className="text-sm text-muted-foreground">{mode === "campaign" ? "Choose a template to see a preview." : "Choose a template and tick some people to see a preview."}</p>
         )}
         {blockers.length > 0 && <p className="text-sm text-muted-foreground">{blockers[0]}.</p>}
-        <Button onClick={() => setConfirm(true)} disabled={blockers.length > 0 || send.isPending || missingSettings.length > 0}>
+        <Button onClick={() => setConfirm(true)} disabled={blockers.length > 0 || send.isPending || sendStage.isPending || createCampaign.isPending || missingSettings.length > 0}>
           <Send className="w-4 h-4 mr-1.5" />
-          {send.isPending ? `Sending to ${recipients.length}…` : `Send to ${recipients.length.toLocaleString()} ${recipients.length === 1 ? "person" : "people"}`}
+          {send.isPending || sendStage.isPending ? `Sending to ${recipients.length}…`
+            : mode === "campaign" ? `Start campaign: send the first ${recipients.length.toLocaleString()}`
+            : `Send to ${recipients.length.toLocaleString()} ${recipients.length === 1 ? "person" : "people"}`}
         </Button>
 
         {result && (
@@ -419,8 +491,13 @@ export default function WhatsApp({ part = "messages" }: { part?: "messages" | "b
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Send “{template?.name}” to {recipients.length.toLocaleString()} {recipients.length === 1 ? "person" : "people"}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {mode === "campaign"
+                ? `Start “${campaignName.trim()}”: send “${template?.name}” to the first ${recipients.length.toLocaleString()} of ${(firstStage?.audience ?? 0).toLocaleString()}?`
+                : `Send “${template?.name}” to ${recipients.length.toLocaleString()} ${recipients.length === 1 ? "person" : "people"}?`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
+              {mode === "campaign" && "Then it stops at this checkpoint until you send the next stage from Marketing. "}
               {headerKind && `Each message includes the ${headerWhat} shown in the preview. `}
               Messages go out from BAM’s WhatsApp number and can’t be taken back. Meta may charge for template messages. Acceptance does not confirm delivery.
             </AlertDialogDescription>
