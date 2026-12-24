@@ -1,6 +1,8 @@
 import { useTrialClasses } from "@/hooks/useTrials";
 import { BookingRow } from "./Classes";
-import { longDate, clock } from "@/lib/classes";
+import { longDate, clock, ageLabel, placesLine, placesTaken } from "@/lib/classes";
+import { RoomWeekView } from "@/components/admin/RoomWeekView";
+import { classDetails, weekDates, weekOf, type RoomEntry } from "@/lib/roomWeek";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { Calendar, dateFnsLocalizer, Views, type Event } from "react-big-calendar";
@@ -65,6 +67,10 @@ type Row = {
     teacher_id: string | null;
     instrument_id: string;
     location_id: string | null;
+    audience?: string | null;
+    level?: string | null;
+    min_age?: number | null;
+    max_age?: number | null;
     teachers: { name: string } | null;
     instruments: { name: string } | null;
     locations: { name: string } | null;
@@ -106,6 +112,13 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
   const [openBatch, setOpenBatch] = useState<string | null>(location.state?.batch ?? null);
   const [cancellingBatch, setCancellingBatch] = useState<any | null>(null);
   const [queryRange, setQueryRange] = useState(() => calendarQueryRange(null));
+  // By room (each room's week, one above the other) or the time grid.
+  const [layout, setLayout] = useState<"rooms" | "grid">("rooms");
+  const [monday, setMonday] = useState(() => weekOf(new Date()));
+  useEffect(() => {
+    if (view !== "calendar") return;
+    setQueryRange(layout === "rooms" ? { start: monday, end: weekDates(monday)[6] } : calendarQueryRange(null));
+  }, [layout, monday, view]);
   const setActive = useSetBatchActive();
 
   const openSession = (session: Row) => {
@@ -122,7 +135,7 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
     queryFn: async () => {
       const { data, error } = await supabase
         .from("sessions")
-        .select("id, batch_id, scheduled_date, status, start_time, duration_min, batches!inner(id, is_active, code, start_time, duration_min, teacher_id, instrument_id, location_id, teachers(name), instruments(name), locations(name))")
+        .select("id, batch_id, scheduled_date, status, start_time, duration_min, batches!inner(id, is_active, code, start_time, duration_min, teacher_id, instrument_id, location_id, audience, level, min_age, max_age, teachers(name), instruments(name), locations(name))")
         .gte("scheduled_date", queryRange.start)
         .lte("scheduled_date", queryRange.end)
         .order("scheduled_date");
@@ -200,9 +213,48 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
     const students = hc
       ? `${hc.enrolled}${hc.cap > 0 ? `/${hc.cap}` : ""} ${hc.enrolled === 1 && !hc.cap ? "student" : "students"} · `
       : "";
-    const title = `${code}${students}${b.instruments?.name ?? "Class"} · ${b.teachers?.name ?? "TBA"}${room ? ` · ${room}` : ""}`;
+    const details = classDetails(b.audience, ageLabel(b.min_age, b.max_age), b.level);
+    const title = `${code}${students}${b.instruments?.name ?? "Class"}${details ? ` · ${details}` : ""} · ${b.teachers?.name ?? "TBA"}${room ? ` · ${room}` : ""}`;
     return { title, start, end, resource: s };
   }), [sessions, headcount]);
+
+  // The same classes and trials, for the week by room.
+  const roomEntries: RoomEntry[] = useMemo(() => [
+    ...sessions.filter((s) => s.batches && (s.batches.is_active || s.status === "completed")).map((s): RoomEntry => {
+      const b = s.batches!;
+      const hc = headcount.get(s.batch_id);
+      return {
+        key: `s:${s.id}`,
+        kind: "class",
+        room: b.locations?.name ?? null,
+        date: s.scheduled_date,
+        start: s.start_time ?? b.start_time,
+        durationMin: s.duration_min ?? b.duration_min,
+        code: b.code,
+        instrument: b.instruments?.name ?? "Class",
+        details: classDetails(b.audience, ageLabel(b.min_age, b.max_age), b.level),
+        teacher: b.teachers?.name ?? null,
+        places: hc ? `${hc.enrolled}${hc.cap > 0 ? `/${hc.cap}` : ""} ${hc.enrolled === 1 && !hc.cap ? "student" : "students"}` : null,
+        cancelled: s.status === "cancelled",
+        completed: s.status === "completed",
+      };
+    }),
+    ...(trials.data ?? []).map((t): RoomEntry => ({
+      key: `t:${t.id}`,
+      kind: "trial",
+      room: t.locations?.name ?? null,
+      date: t.on_date,
+      start: t.start_time,
+      durationMin: t.duration_min,
+      code: null,
+      instrument: t.instruments?.name ?? "Music",
+      details: classDetails(t.audience, ageLabel(t.min_age, t.max_age)),
+      teacher: t.teachers?.name ?? null,
+      places: placesLine(placesTaken(t.trial_bookings), t.places),
+      cancelled: false,
+      completed: false,
+    })),
+  ], [sessions, headcount, trials.data]);
 
   /**
    * Dragging or resizing a session on the calendar. Writes the new date, and
@@ -302,6 +354,41 @@ export default function AdminSchedule({ view = "calendar" }: { view?: "calendar"
       </div>
 
       {view === "calendar" && (
+        <div role="group" aria-label="Calendar layout" className="inline-flex overflow-hidden rounded-lg border">
+          {([["rooms", "By room"], ["grid", "Time grid"]] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={layout === key}
+              onClick={() => setLayout(key)}
+              className={`px-3 py-1.5 text-sm font-medium ${layout === key ? "bg-primary text-primary-foreground" : "hover:bg-accent"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === "calendar" && layout === "rooms" && (
+        <>
+          {trials.isError || trials.data === null ? <p role="alert">Trials unavailable.</p> : null}
+          <RoomWeekView
+            monday={monday}
+            onWeek={setMonday}
+            entries={roomEntries}
+            colours={roomColors}
+            onOpen={(e) => {
+              if (e.kind === "trial") setTrialId(e.key.slice(2));
+              else {
+                const s = sessions.find((x) => `s:${x.id}` === e.key);
+                if (s) openSession(s);
+              }
+            }}
+          />
+        </>
+      )}
+
+      {view === "calendar" && layout === "grid" && (
         <div className="space-y-3">
           {roomColors.size > 0 && (
             <div className="flex items-center gap-4 flex-wrap text-xs text-muted-foreground">
