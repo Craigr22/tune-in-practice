@@ -16,14 +16,10 @@
 
 import { hmacHex, safeEqual, serviceClient } from "../_shared/booking.ts";
 import { readWebhook, summarise } from "../_shared/whatsappEvents.ts";
-import { replyToNewMessages } from "../_shared/whatsappAutoReply.ts";
-import { meta } from "../_shared/whatsappGateway.ts";
-import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 
-const text = (body: string, status = 200) => new Response(body, { status, headers: { ...corsHeaders, "Content-Type": "text/plain" } });
+const text = (body: string, status = 200) => new Response(body, { status, headers: { "Content-Type": "text/plain" } });
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   // Meta checks the address once, when it is saved in the dashboard.
   if (req.method === "GET") {
     const url = new URL(req.url);
@@ -68,24 +64,9 @@ Deno.serve(async (req) => {
 
     if (news.messages.length) {
       // Meta may deliver the same message twice; the first copy stays.
-      const { data: inserted, error } = await db.from("whatsapp_messages")
-        .upsert(news.messages, { onConflict: "wamid", ignoreDuplicates: true }).select("*");
+      const { error } = await db.from("whatsapp_messages")
+        .upsert(news.messages, { onConflict: "wamid", ignoreDuplicates: true });
       if (error) throw error;
-      // The unique message id claims each new incoming message once, including
-      // concurrent relay retries. Keep the receiver's response fast for Meta.
-      const reply = replyToNewMessages(inserted ?? [], {
-        connectedNumber: () => meta("phone_number?fields=display_phone_number"),
-        send: (payload) => meta("messages", { method: "POST", body: JSON.stringify(payload) }),
-        save: async (row) => {
-          const { error } = await db.from("whatsapp_messages")
-            .upsert(row, { onConflict: "wamid", ignoreDuplicates: true });
-          if (error) throw error;
-        },
-        failed: (error) => console.error("WhatsApp automatic call reply failed", error),
-      }).catch((error) => console.error("WhatsApp automatic call reply failed", error));
-      const runtime = (globalThis as any).EdgeRuntime;
-      if (runtime?.waitUntil) runtime.waitUntil(reply);
-      else await reply;
       if (news.messages.some((m) => m.source === "history")) {
         await db.from("whatsapp_connection").update({ history_synced_at: new Date().toISOString() })
           .is("history_synced_at", null).is("disconnected_at", null);
