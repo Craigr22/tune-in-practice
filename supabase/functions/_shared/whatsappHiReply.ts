@@ -1,4 +1,4 @@
-// The owner-approved greeting for a customer's exact "Hi".
+// The owner-approved greeting for "Hi" or the exact class-enquiry message.
 //
 // The webhook passes only rows newly inserted by its signed receiver, so a
 // repeated delivery cannot send this again. Past chats and BAM's own echoes
@@ -26,10 +26,16 @@ const digits = (s: unknown) => String(s ?? "").replace(/\D/g, "");
 const key = (s: unknown) => digits(s).slice(-10);
 const samePhone = (a: unknown, b: unknown) => key(a).length === 10 && key(a) === key(b);
 
-/** Reply once to each newly saved, live incoming text whose whole body is "Hi". */
+const GREETING_MESSAGES = new Set([
+  "hi",
+  "hi bam! i'd like to know more about classes.",
+]);
+const wantsGreeting = (body: string | null) => !!body && GREETING_MESSAGES.has(body.trim().toLowerCase());
+
+/** Reply once to each newly saved, live incoming text that asks for a greeting. */
 export async function replyToNewHiMessages(rows: MessageRow[], services: ReplyServices, now = Date.now()) {
   const candidates = rows.filter((m) => m.direction === "in" && m.source === "live"
-    && m.kind === "text" && m.body?.trim().toLowerCase() === "hi"
+    && m.kind === "text" && wantsGreeting(m.body)
     && /^[1-9]\d{6,14}$/.test(m.contact_phone) && replyWindowOpen(m.sent_at, now));
   if (!candidates.length) return;
 

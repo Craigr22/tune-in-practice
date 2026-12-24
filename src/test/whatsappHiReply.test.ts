@@ -27,6 +27,13 @@ describe("owner-approved WhatsApp Hi greeting", () => {
       body: HI_REPLY, contact_phone: "919820012345" }));
   });
 
+  it("also replies to the exact class-enquiry message, including its trailing newline", async () => {
+    const { replyToNewHiMessages, HI_REPLY } = await load();
+    const s = services();
+    await replyToNewHiMessages([incoming({ body: "Hi BAM! I'd like to know more about classes.\n" })], s);
+    expect(s.send).toHaveBeenCalledWith(expect.objectContaining({ text: { body: HI_REPLY } }));
+  });
+
   it("accepts case and surrounding spaces, but not other words or media", async () => {
     const { replyToNewHiMessages } = await load();
     const s = services();
