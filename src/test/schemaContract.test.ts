@@ -94,7 +94,8 @@ const RPCS: Record<string, Record<string, unknown>> = {
 const COLUMNS: Record<string, string[]> = {
   course_videos: ["kind", "sort_order", "song_id", "description", "storage_path"],
   course_plan_days: ["video_ids", "video_notes", "tier", "focus_song_id"],
-  batches: ["semester_start", "day_of_week", "code", "level", "audience", "open_for_booking"],
+  batches: ["semester_start", "day_of_week", "code", "level", "audience", "open_for_booking", "min_age", "max_age"],
+  trial_classes: ["audience"],
   weekly_plan_sessions: ["completed_at", "warmup_completed", "scheduled_date"],
   user_profiles: ["last_seen_at"],
   batch_plan_shifts: ["weeks", "reason"],

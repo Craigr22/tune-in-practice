@@ -11,6 +11,9 @@ const missing = (e: { code?: string; message?: string } | null) =>
 function friendly(e: { message?: string; code?: string }): Error {
   if (e.code === "23505") return new Error("There's already a trial for that instrument at that time. Change its places instead.");
   if (e.code === "23503") return new Error("This trial has bookings, so it can't be deleted. Close it instead.");
+  if (e.code === "PGRST204" && /audience/.test(e.message ?? "")) {
+    return new Error("Who a trial is for needs this update's database changes. Ask Lovable to apply the latest migration.");
+  }
   return new Error(e.message ?? "Something went wrong");
 }
 
@@ -58,6 +61,8 @@ export interface TrialInput {
   places: number;
   is_open: boolean;
   notes: string | null;
+  /** Left out before the database update, unless someone picks a group. */
+  audience?: string | null;
 }
 
 const invalidate = (qc: ReturnType<typeof useQueryClient>) => {

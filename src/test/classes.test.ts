@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  ageLabel,
+  parseAges,
   clock, timeRange, outsideHours, longDate, weeklyDates, indiaNow, placesTaken, trialState,
   instrumentKey, placesLine, type TrialClass, type TrialBooking,
 } from "@/lib/classes";
@@ -110,5 +112,29 @@ describe("which instrument", () => {
     expect(instrumentKey("UKULELE")).toBe("ukulele");
     expect(instrumentKey("Piano")).toBeNull();
     expect(instrumentKey(null)).toBeNull();
+  });
+});
+
+describe("ages on a class", () => {
+  it("names the range the way the website shows it", () => {
+    expect(ageLabel(6, 9)).toBe("Ages 6–9");
+    expect(ageLabel(9, null)).toBe("Ages 9+");
+    expect(ageLabel(null, 9)).toBe("Up to age 9");
+    expect(ageLabel(6, 6)).toBe("Age 6");
+    expect(ageLabel(null, null)).toBeNull();
+    expect(ageLabel(undefined, undefined)).toBeNull();
+  });
+
+  it("reads the form's two boxes, empty meaning no limit", () => {
+    expect(parseAges("6", "9")).toEqual({ min_age: 6, max_age: 9 });
+    expect(parseAges("9", "")).toEqual({ min_age: 9, max_age: null });
+    expect(parseAges(" ", "")).toEqual({ min_age: null, max_age: null });
+  });
+
+  it("refuses ages that can't be saved", () => {
+    expect(parseAges("10", "9")).toHaveProperty("error");
+    expect(parseAges("0", "")).toHaveProperty("error");
+    expect(parseAges("6.5", "")).toHaveProperty("error");
+    expect(parseAges("", "120")).toHaveProperty("error");
   });
 });

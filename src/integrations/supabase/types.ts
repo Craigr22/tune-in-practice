@@ -182,7 +182,9 @@ export type Database = {
           is_active: boolean
           level: string | null
           location_id: string
+          max_age: number | null
           max_students: number
+          min_age: number | null
           on_website: boolean
           open_for_booking: boolean
           photo_path: string | null
@@ -203,7 +205,9 @@ export type Database = {
           is_active?: boolean
           level?: string | null
           location_id: string
+          max_age?: number | null
           max_students?: number
+          min_age?: number | null
           on_website?: boolean
           open_for_booking?: boolean
           photo_path?: string | null
@@ -223,7 +227,9 @@ export type Database = {
           is_active?: boolean
           level?: string | null
           location_id?: string
+          max_age?: number | null
           max_students?: number
+          min_age?: number | null
           on_website?: boolean
           open_for_booking?: boolean
           photo_path?: string | null
@@ -1292,6 +1298,7 @@ export type Database = {
       }
       trial_classes: {
         Row: {
+          audience: string | null
           created_at: string
           duration_min: number
           id: string
@@ -1305,6 +1312,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          audience?: string | null
           created_at?: string
           duration_min?: number
           id?: string
@@ -1317,6 +1325,7 @@ export type Database = {
           teacher_id?: string | null
         }
         Update: {
+          audience?: string | null
           created_at?: string
           duration_min?: number
           id?: string
@@ -2105,6 +2114,8 @@ export type Database = {
           fee_cycle: Database["public"]["Enums"]["fee_cycle"]
           instrument: string
           location: string
+          max_age: number
+          min_age: number
           registration_fee: number
           seats_left: number
           start_time: string
@@ -2115,6 +2126,7 @@ export type Database = {
       website_trials: {
         Args: Record<PropertyKey, never>
         Returns: {
+          audience: string
           duration_min: number
           fee: number
           instrument: string

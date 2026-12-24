@@ -8,6 +8,34 @@ import { addDaysIso } from "@/lib/date";
 export const LEVELS = ["Beginner", "Intermediate", "Advanced"] as const;
 export const AUDIENCES = ["Kids", "Adults", "Women only"] as const;
 
+/** The youngest and oldest ages a class can name. */
+export const MIN_AGE = 1;
+export const MAX_AGE = 99;
+
+/** "Ages 6–9", "Ages 9+", "Up to age 9", "Age 6", or null when it has none. */
+export function ageLabel(min: number | null | undefined, max: number | null | undefined): string | null {
+  const lo = min ?? null;
+  const hi = max ?? null;
+  if (lo == null && hi == null) return null;
+  if (lo != null && hi == null) return `Ages ${lo}+`;
+  if (lo == null) return `Up to age ${hi}`;
+  return lo === hi ? `Age ${lo}` : `Ages ${lo}–${hi}`;
+}
+
+/**
+ * Reads the two age boxes of a form. Empty boxes mean no limit. Returns the
+ * ages, or why they can't be saved.
+ */
+export function parseAges(from: string, to: string): { min_age: number | null; max_age: number | null } | { error: string } {
+  const read = (v: string) => (v.trim() === "" ? null : Number(v));
+  const min = read(from);
+  const max = read(to);
+  const bad = (n: number | null) => n != null && !(Number.isInteger(n) && n >= MIN_AGE && n <= MAX_AGE);
+  if (bad(min) || bad(max)) return { error: `Ages must be whole numbers from ${MIN_AGE} to ${MAX_AGE}` };
+  if (min != null && max != null && min > max) return { error: "The youngest age is above the oldest" };
+  return { min_age: min, max_age: max };
+}
+
 /** The instruments this page covers, in the order they're shown. */
 export const CLASS_INSTRUMENTS = ["ukulele", "violin", "guitar"] as const;
 export type ClassInstrument = (typeof CLASS_INSTRUMENTS)[number];
@@ -126,6 +154,8 @@ export interface TrialClass {
   places: number;
   is_open: boolean;
   notes: string | null;
+  /** Kids, Adults or Women only; missing before the database update. */
+  audience?: string | null;
   instruments?: { name: string } | null;
   locations?: { name: string } | null;
   teachers?: { name: string } | null;
