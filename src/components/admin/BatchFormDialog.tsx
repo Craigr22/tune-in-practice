@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { onOrAfterDayOfWeek, todayLocalIso } from "@/lib/date";
-import { AUDIENCES, LEVELS, outsideHours } from "@/lib/classes";
+import { AUDIENCES, LEVELS, MAX_AGE, MIN_AGE, ageLabel, outsideHours, parseAges } from "@/lib/classes";
 
 /** Radix Select can't hold an empty value, so "not chosen" has a name. */
 const NONE = "none";
@@ -43,6 +43,8 @@ type BatchRow = {
   semester_end: string | null;
   level?: string | null;
   audience?: string | null;
+  min_age?: number | null;
+  max_age?: number | null;
   open_for_booking?: boolean;
   on_website?: boolean;
 };
@@ -59,6 +61,8 @@ const blank = {
   semester_end: "",
   level: NONE,
   audience: NONE,
+  min_age: "",
+  max_age: "",
   open_for_booking: true,
   on_website: false,
 };
@@ -119,6 +123,8 @@ export default function BatchFormDialog({
               semester_end: batch.semester_end ?? "",
               level: batch.level ?? NONE,
               audience: batch.audience ?? NONE,
+              min_age: batch.min_age == null ? "" : String(batch.min_age),
+              max_age: batch.max_age == null ? "" : String(batch.max_age),
               open_for_booking: batch.open_for_booking ?? true,
               on_website: batch.on_website ?? false,
             }
@@ -158,6 +164,8 @@ export default function BatchFormDialog({
     if (!form.instrument_id || !form.location_id) {
       return toast.error("Instrument and room are required");
     }
+    const ages = parseAges(form.min_age, form.max_age);
+    if ("error" in ages) return toast.error(ages.error);
     const payload: BatchInput & { id?: string } = {
       id: batch?.id,
       teacher_id: form.teacher_id || null,
@@ -171,6 +179,9 @@ export default function BatchFormDialog({
       semester_end: form.semester_end || null,
       ...(!batch || ("on_website" in batch && form.on_website !== batch.on_website) ? { on_website: form.on_website } : {}),
       ...(batch && "audience" in batch ? { audience: form.audience === NONE ? null : form.audience } : {}),
+      // Before the database update a class loads without ages; it keeps
+      // none rather than failing the save.
+      ...(!batch || "min_age" in batch ? ages : {}),
       // A class loaded without these (before the database update) keeps
       // whatever it has, rather than being reset.
       ...(!batch || "open_for_booking" in batch
@@ -284,6 +295,26 @@ export default function BatchFormDialog({
               </SelectContent>
             </Select>
           </div>
+          {(!batch || "min_age" in batch) && (
+            <div className="col-span-2 grid grid-cols-2 gap-3">
+              <div>
+                <Label>Ages from</Label>
+                <Input type="number" min={MIN_AGE} max={MAX_AGE} placeholder="Any" value={form.min_age} onChange={(e) => setForm({ ...form, min_age: e.target.value })} />
+              </div>
+              <div>
+                <Label>Ages to</Label>
+                <Input type="number" min={MIN_AGE} max={MAX_AGE} placeholder="No limit" value={form.max_age} onChange={(e) => setForm({ ...form, max_age: e.target.value })} />
+              </div>
+              <p className="col-span-2 -mt-1 text-xs text-muted-foreground">
+                {(() => {
+                  const a = parseAges(form.min_age, form.max_age);
+                  if ("error" in a) return a.error;
+                  const label = ageLabel(a.min_age, a.max_age);
+                  return label ? `Shown on the website as "${label}".` : "Leave both empty for any age. Fill only \"from\" for an open top, like 9+.";
+                })()}
+              </p>
+            </div>
+          )}
           {(!batch || "on_website" in batch) && <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
             <span>Show on website<span className="block text-xs text-muted-foreground">Publish in the public weekly timetable for violin, guitar or ukulele.</span></span>
             <Switch checked={form.on_website} onCheckedChange={v=>setForm({...form,on_website:v})} />

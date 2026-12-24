@@ -15,7 +15,7 @@ import { whatsappLink } from "@/lib/people";
 import { todayLocalIso } from "@/lib/date";
 import {
   BOOKING_STATUS, CLASS_INSTRUMENTS, WEEK_ORDER, dayName, instrumentKey, longDate, outsideHours,
-  placesLine, placesTaken, sourceLabel, timeRange, trialState,
+  ageLabel, placesLine, placesTaken, sourceLabel, timeRange, trialState,
   type ClassInstrument, type TrialBooking, type TrialClass, type TrialState,
 } from "@/lib/classes";
 
@@ -247,6 +247,7 @@ function ClassCard({ b, showInstrument, onEdit, onStudents }: {
           <span className="font-medium">{dayName(b.day_of_week)} {timeRange(b.start_time, b.duration_min)}</span>
           {showInstrument && <span className="text-sm">{b.instruments?.name}</span>}
           {b.audience && <Tag>{b.audience}</Tag>}
+          {ageLabel(b.min_age, b.max_age) && <Tag>{ageLabel(b.min_age, b.max_age)}</Tag>}
           {b.level && <Tag>{b.level}</Tag>}
           {"on_website" in b && <Tag tone={b.on_website ? "good" : "muted"}>{b.on_website ? "Listed on website" : "Hidden from website"}</Tag>}
           {!open && <Tag tone="muted">Not taking students</Tag>}
@@ -327,6 +328,7 @@ function TrialCard({ t, showInstrument, onEdit, onBook }: {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{timeRange(t.start_time, t.duration_min)}</span>
             {showInstrument && <span className="text-sm">{t.instruments?.name}</span>}
+            {t.audience && <Tag>{t.audience}</Tag>}
             <Tag tone={tag.tone}>{tag.label}</Tag>
           </div>
           <div className="text-xs text-muted-foreground">

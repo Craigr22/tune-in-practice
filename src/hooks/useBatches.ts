@@ -50,19 +50,21 @@ export type BatchInput = {
   semester_end: string | null;
   level?: string | null;
   audience?: string | null;
+  min_age?: number | null;
+  max_age?: number | null;
   open_for_booking?: boolean;
   on_website?: boolean;
 };
 
 /** Columns added with the Classes page; a save before that database update leaves them out. */
-const LATER_COLUMNS = ["level", "audience", "open_for_booking"] as const;
+const LATER_COLUMNS = ["level", "audience", "open_for_booking", "min_age", "max_age"] as const;
 
 const lacksColumn = (e: { message?: string } | null) =>
   !!e && /column|schema cache/i.test(e.message ?? "") && LATER_COLUMNS.some((c) => (e.message ?? "").includes(`'${c}'`) || (e.message ?? "").includes(`"${c}"`) || (e.message ?? "").includes(`.${c}`));
 
 /** Whether a save says anything with the later columns that would be lost without them. */
 const usesLaterColumns = (v: Partial<BatchInput>) =>
-  !!v.level || !!v.audience || v.open_for_booking === false;
+  !!v.level || !!v.audience || v.open_for_booking === false || v.min_age != null || v.max_age != null;
 
 export function useSaveBatch() {
   const qc = useQueryClient();
@@ -73,7 +75,7 @@ export function useSaveBatch() {
       let { error } = await write(values);
       if (lacksColumn(error)) {
         if (usesLaterColumns(values)) {
-          throw new Error("Level, group and taking new students need this update's database changes. Ask Lovable to apply the latest migration.");
+          throw new Error("Level, group, ages and taking new students need this update's database changes. Ask Lovable to apply the latest migration.");
         }
         const rest: Partial<BatchInput> = { ...values };
         for (const c of LATER_COLUMNS) delete rest[c];

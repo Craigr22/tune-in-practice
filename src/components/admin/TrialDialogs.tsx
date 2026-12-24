@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CATEGORIES } from "@/lib/people";
 import {
-  SOURCES, indiaNow, instrumentKey, longDate, outsideHours, placesTaken, timeRange, weeklyDates, type TrialClass,
+  AUDIENCES, SOURCES, indiaNow, instrumentKey, longDate, outsideHours, placesTaken, timeRange, weeklyDates, type TrialClass,
 } from "@/lib/classes";
 import { todayLocalIso } from "@/lib/date";
 
@@ -66,6 +66,7 @@ export function TrialFormDialog({
     places: String(trial?.places ?? 4),
     is_open: trial?.is_open ?? true,
     notes: trial?.notes ?? "",
+    audience: trial?.audience ?? NONE,
   });
   const [form, setForm] = useState(initial);
   const [syncedFor, setSyncedFor] = useState<string | null>(null);
@@ -101,6 +102,10 @@ export function TrialFormDialog({
       places,
       is_open: form.is_open,
       notes: form.notes.trim() || null,
+      // A trial loaded before the database update has no audience to keep;
+      // a new one only says it when a group is picked.
+      ...(editing ? ("audience" in trial! ? { audience: form.audience === NONE ? null : form.audience } : {})
+        : form.audience !== NONE ? { audience: form.audience } : {}),
     };
     try {
       if (editing) {
@@ -179,6 +184,18 @@ export function TrialFormDialog({
             <Label>Places</Label>
             <Input type="number" min={1} max={50} value={form.places} onChange={(e) => set("places", e.target.value)} />
           </div>
+          {(!editing || "audience" in trial!) && (
+            <div className="col-span-2">
+              <Label>Who it's for</Label>
+              <Select value={form.audience} onValueChange={(v) => set("audience", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Anyone</SelectItem>
+                  {AUDIENCES.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <label className="col-span-2 flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
             <span>
               <span className="font-medium">Open for booking</span>
