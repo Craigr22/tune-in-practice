@@ -1305,6 +1305,8 @@ export type Database = {
           instrument_id: string
           is_open: boolean
           location_id: string | null
+          max_age: number | null
+          min_age: number | null
           notes: string | null
           places: number
           starts_at: string
@@ -1319,6 +1321,8 @@ export type Database = {
           instrument_id: string
           is_open?: boolean
           location_id?: string | null
+          max_age?: number | null
+          min_age?: number | null
           notes?: string | null
           places?: number
           starts_at: string
@@ -1332,6 +1336,8 @@ export type Database = {
           instrument_id?: string
           is_open?: boolean
           location_id?: string | null
+          max_age?: number | null
+          min_age?: number | null
           notes?: string | null
           places?: number
           starts_at?: string
@@ -2282,6 +2288,8 @@ export type Database = {
           duration_min: number
           fee: number
           instrument: string
+          max_age: number
+          min_age: number
           seats_left: number
           starts_at: string
           trial_id: string

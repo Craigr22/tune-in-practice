@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   ageLabel,
+  agesFor,
   parseAges,
   clock, timeRange, outsideHours, longDate, weeklyDates, indiaNow, placesTaken, trialState,
   instrumentKey, placesLine, type TrialClass, type TrialBooking,
@@ -136,5 +137,14 @@ describe("ages on a class", () => {
     expect(parseAges("0", "")).toHaveProperty("error");
     expect(parseAges("6.5", "")).toHaveProperty("error");
     expect(parseAges("", "120")).toHaveProperty("error");
+  });
+});
+
+describe("ages only for kids", () => {
+  it("keeps a kids' class's ages and drops anyone else's", () => {
+    expect(agesFor("Kids", "6", "9")).toEqual({ min_age: 6, max_age: 9 });
+    expect(agesFor("Adults", "6", "9")).toEqual({ min_age: null, max_age: null });
+    expect(agesFor("none", "9", "")).toEqual({ min_age: null, max_age: null });
+    expect(agesFor("Kids", "10", "9")).toHaveProperty("error");
   });
 });

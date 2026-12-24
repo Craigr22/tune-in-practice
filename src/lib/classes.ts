@@ -12,6 +12,14 @@ export const AUDIENCES = ["Kids", "Adults", "Women only"] as const;
 export const MIN_AGE = 1;
 export const MAX_AGE = 99;
 
+/** The ages offered for a kids' class or trial: 3 to 17. */
+export const KID_AGES = Array.from({ length: 15 }, (_, i) => i + 3);
+
+/** Only kids' classes and trials have ages; anything else saves none. */
+export function agesFor(audience: string, from: string, to: string) {
+  return audience === "Kids" ? parseAges(from, to) : { min_age: null, max_age: null };
+}
+
 /** "Ages 6–9", "Ages 9+", "Up to age 9", "Age 6", or null when it has none. */
 export function ageLabel(min: number | null | undefined, max: number | null | undefined): string | null {
   const lo = min ?? null;
@@ -156,6 +164,9 @@ export interface TrialClass {
   notes: string | null;
   /** Kids, Adults or Women only; missing before the database update. */
   audience?: string | null;
+  /** A kids' trial's ages; missing before the database update. */
+  min_age?: number | null;
+  max_age?: number | null;
   instruments?: { name: string } | null;
   locations?: { name: string } | null;
   teachers?: { name: string } | null;
