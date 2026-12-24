@@ -173,10 +173,20 @@ describe("telling people", () => {
     expect(db.tables.whatsapp_messages[0]).toMatchObject({ direction: "out", contact_phone: "919820012345", contact_name: "Meera" });
   });
 
-  it("gives someone who joined their first class and username", async () => {
+  it("tells someone who joined their first class, but not their login while that's off", async () => {
+    whatsapp([template("booking_batch_confirmed", 4)]);
+    const result = await pay(join());
+    expect(values(sent[0])).toEqual(["Meera", "Asha", "violin", "Sun, 10 Jan, 1:00 pm"]);
+    // The login is made and kept for staff, but its password goes nowhere.
+    expect(result).toMatchObject({ status: "paid", username: "asha", password: null });
+    expect(db.tables.website_bookings[0]).toMatchObject({ username: "asha", initial_password: null });
+  });
+
+  it("holds back a confirmation whose template asks for the login, and says so for staff", async () => {
     whatsapp([template("booking_batch_confirmed", 5)]);
-    await pay(join());
-    expect(values(sent[0])).toEqual(["Meera", "Asha", "violin", "Sun, 10 Jan, 1:00 pm", "asha"]);
+    expect((await pay(join())).status).toBe("paid");
+    expect(sent).toHaveLength(0);
+    expect(db.tables.website_bookings[0].notes).toMatch(/confirmation wasn't sent/);
   });
 
   it("tells nobody twice when Razorpay's own notice arrives as well", async () => {
