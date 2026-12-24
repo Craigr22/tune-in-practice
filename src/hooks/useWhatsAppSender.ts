@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/db";
-import { PICTURE_MAX_BYTES, PICTURE_TYPES, type Template } from "../../supabase/functions/_shared/whatsappTemplates";
+import type { Template } from "../../supabase/functions/_shared/whatsappTemplates";
+import { MEDIA, mediaFileProblem, mediaKindOfType, type MediaKind } from "../../supabase/functions/_shared/whatsappMedia";
 import type { Recipient } from "@/lib/broadcast";
 import type { AccountHealth } from "@/lib/whatsappDelivery";
 
@@ -32,7 +33,13 @@ export function useWhatsAppHealth() {
 export function useWhatsAppReply() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { phone: string; text: string }) => callWhatsApp({ action: "reply", ...args }),
+    mutationFn: (args: { phone: string; text: string; media?: AddedMedia | null }) =>
+      callWhatsApp({
+        action: "reply",
+        phone: args.phone,
+        text: args.text,
+        ...(args.media ? { media_path: args.media.path, media_name: args.media.name } : {}),
+      }) as Promise<{ ok: true; wamid: string; warning?: string }>,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["whatsapp-inbox"] });
       qc.invalidateQueries({ queryKey: ["whatsapp-messages"] });
@@ -60,11 +67,11 @@ export interface SendResult {
 export function useSendTemplate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { template: Template; recipients: Recipient[]; picturePath?: string | null }) =>
+    mutationFn: (args: { template: Template; recipients: Recipient[]; media?: AddedMedia | null }) =>
       callWhatsApp({
         action: "send",
         template: { name: args.template.name, language: args.template.language },
-        ...(args.picturePath ? { picture_path: args.picturePath } : {}),
+        ...(args.media ? { picture_path: args.media.path, media_name: args.media.name } : {}),
         recipients: args.recipients,
       }) as Promise<SendResult>,
     onSuccess: () => {
@@ -107,36 +114,44 @@ export function useBroadcasts() {
   });
 }
 
-/** A picture added for a template: its name in storage, and a local copy to preview. */
-export interface AddedPicture {
+/** A file added to send: its name in storage, what kind it is, its own name, and a local copy to preview. */
+export interface AddedMedia {
   path: string;
+  kind: MediaKind;
+  name: string;
   preview: string;
 }
 
 /**
- * Store a picture for a template that has one, in the private pictures
- * bucket. JPEG or PNG, 5 MB at most: Meta's limits. The send function
- * gives Meta a signed link to it.
+ * Store a file to send on WhatsApp, in the private whatsapp_media bucket:
+ * a template's header file ("broadcasts/") or a reply's ("replies/").
+ * Meta's limits decide what's allowed; `only` narrows it to one kind, for a
+ * template header. The send function gives Meta a signed link to it.
  */
-export function useAddWhatsAppPicture() {
+export function useAddWhatsAppMedia(folder: "broadcasts" | "replies") {
   return useMutation({
-    mutationFn: async (file: File): Promise<AddedPicture> => {
-      if (!PICTURE_TYPES.includes(file.type)) throw new Error("Choose a JPEG or PNG picture");
-      if (file.size > PICTURE_MAX_BYTES) throw new Error("The picture must be 5 MB or smaller");
-      const path = `broadcasts/${crypto.randomUUID()}.${file.type === "image/png" ? "png" : "jpg"}`;
+    mutationFn: async ({ file, only }: { file: File; only?: MediaKind | null }): Promise<AddedMedia> => {
+      const problem = mediaFileProblem(file);
+      if (problem) throw new Error(problem);
+      const kind = mediaKindOfType(file.type)!;
+      if (only && kind !== only) throw new Error(`This template needs a ${MEDIA[only].label}`);
+      const path = `${folder}/${crypto.randomUUID()}.${MEDIA[kind].types[file.type.toLowerCase()]}`;
       const { error } = await supabase.storage
         .from("whatsapp_media")
         .upload(path, file, { contentType: file.type, upsert: false });
       if (error) {
-        if (/bucket not found/i.test(error.message ?? "")) throw new Error("Sending pictures isn't switched on yet: the database update hasn't been applied.");
+        if (/bucket not found/i.test(error.message ?? "")) throw new Error("Sending files isn't switched on yet: the database update hasn't been applied.");
+        if (/mime type|not supported|exceeded|too large|payload/i.test(error.message ?? "")) {
+          throw new Error("Sending videos, audio and documents isn't switched on yet: ask Lovable to apply the latest migration. Pictures already work.");
+        }
         throw error;
       }
-      return { path, preview: URL.createObjectURL(file) };
+      return { path, kind, name: file.name, preview: URL.createObjectURL(file) };
     },
   });
 }
 
-/** A short-lived link to show a sent picture in the portal; null while loading or if it's gone. */
+/** A short-lived link to show a sent file in the portal; null while loading or if it's gone. */
 export function useSentPictureLink(path: string | null | undefined) {
   return useQuery({
     queryKey: ["whatsapp-picture", path],

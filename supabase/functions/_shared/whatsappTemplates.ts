@@ -2,10 +2,10 @@
 //
 // A template is approved by Meta with blanks in it, written {{1}}, {{2}}…
 // or by name, {{first_name}}. Sending one means naming the template and
-// giving a value for every blank. Text and picture headers and the body are
-// supported; a picture header needs the picture itself with every send, at a
-// link Meta can fetch. A video or document header, or a link button
-// with a blank in it, isn't sent from here.
+// giving a value for every blank. Text, picture, video and document headers
+// and the body are supported; a picture, video or document header needs the
+// file itself with every send, at a link Meta can fetch (see whatsappMedia.ts).
+// A location header, or a link button with a blank in it, isn't sent from here.
 //
 // No imports, so the portal's tests can check it without Deno.
 
@@ -32,11 +32,16 @@ export interface TemplateShape {
   bodyVars: string[];
   /** It has a picture header, so every send needs a picture. */
   headerImage: boolean;
+  /** The kind of file its header needs with every send, if any. */
+  headerMedia: "image" | "video" | "document" | null;
   /** Why it can't be sent from here, when it can't. */
   unsupported: string | null;
 }
 
 /** The blanks in a piece of template text, in order, each once. */
+/** Header formats that carry a file, and the kind of file each takes. */
+const HEADER_MEDIA: Record<string, "image" | "video" | "document"> = { IMAGE: "image", VIDEO: "video", DOCUMENT: "document" };
+
 export function blanks(text: string | undefined): string[] {
   const seen: string[] = [];
   for (const m of (text ?? "").matchAll(/\{\{\s*([\w]+)\s*\}\}/g)) {
@@ -50,10 +55,9 @@ export function templateShape(t: Template): TemplateShape {
   const body = t.components.find((c) => c.type === "BODY");
   const buttons = t.components.find((c) => c.type === "BUTTONS");
   let unsupported: string | null = null;
-  const headerImage = header?.format === "IMAGE";
-  if (header && header.format && header.format !== "TEXT" && !headerImage) {
-    const what: Record<string, string> = { VIDEO: "video", DOCUMENT: "document", LOCATION: "location" };
-    unsupported = `It has a ${what[header.format] ?? header.format.toLowerCase()} header`;
+  const headerMedia = HEADER_MEDIA[header?.format ?? ""] ?? null;
+  if (header && header.format && header.format !== "TEXT" && !headerMedia) {
+    unsupported = `It has a ${header.format.toLowerCase()} header`;
   } else if (buttons?.buttons?.some((b) => b.type === "URL" && blanks(b.url).length)) {
     unsupported = "Its link button has a blank in it";
   } else if (buttons?.buttons?.some((b) => b.type === "COPY_CODE" || b.type === "OTP" || b.type === "FLOW" || b.type === "CATALOG" || b.type === "MPM")) {
@@ -62,7 +66,8 @@ export function templateShape(t: Template): TemplateShape {
   return {
     headerVars: header?.format === "TEXT" || (header && !header.format) ? blanks(header?.text) : [],
     bodyVars: blanks(body?.text),
-    headerImage,
+    headerImage: headerMedia === "image",
+    headerMedia,
     unsupported,
   };
 }
@@ -107,15 +112,21 @@ export function toWhatsAppNumber(phone: string | null | undefined): string | nul
   return null;
 }
 
-/** The "template" part of a send: which template, the values for its blanks, and its picture if it has one. */
-export function templatePayload(t: Template, values: Record<string, string>, picture?: string | null) {
+/**
+ * The "template" part of a send: which template, the values for its blanks,
+ * and the link to its header's picture, video or document if it has one
+ * (a document also shows the recipient its file name).
+ */
+export function templatePayload(t: Template, values: Record<string, string>, picture?: string | null, filename?: string | null) {
   const shape = templateShape(t);
   const named = t.parameter_format === "NAMED";
   const param = (k: string) => ({ type: "text", text: values[k] ?? "", ...(named ? { parameter_name: k } : {}) });
   const components: unknown[] = [];
-  if (shape.headerImage) {
-    if (!picture) throw new Error("This template needs a picture");
-    components.push({ type: "header", parameters: [{ type: "image", image: { link: picture } }] });
+  const kind = shape.headerMedia;
+  if (kind) {
+    if (!picture) throw new Error(`This template needs a ${kind === "image" ? "picture" : kind}`);
+    const name = kind === "document" ? String(filename ?? "").trim().slice(0, 240) : "";
+    components.push({ type: "header", parameters: [{ type: kind, [kind]: { link: picture, ...(name ? { filename: name } : {}) } }] });
   }
   if (shape.headerVars.length) components.push({ type: "header", parameters: shape.headerVars.map(param) });
   if (shape.bodyVars.length) components.push({ type: "body", parameters: shape.bodyVars.map(param) });

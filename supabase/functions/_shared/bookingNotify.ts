@@ -71,7 +71,7 @@ async function sendOne(db: SupabaseClient | null, templates: Template[], message
   const template = templates.find((t) => t.name === message.template && t.status === "APPROVED");
   if (!template) return null;
   const shape = templateShape(template);
-  if (shape.unsupported || shape.headerImage) return "its template needs more than text";
+  if (shape.unsupported || shape.headerMedia) return "its template needs more than text";
   const gap = [...shape.headerVars, ...shape.bodyVars].find((blank) => !message.values[blank]);
   if (gap) return `there's nothing to put in its {{${gap}}}`;
   const to = toWhatsAppNumber(phone);
