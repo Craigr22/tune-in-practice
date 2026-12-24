@@ -4,6 +4,7 @@
 // student's login, once; a trial class needs no login.
 
 import { corsHeaders, finalise, hmacHex, json, razorpayKeys, safeEqual, serviceClient } from "../_shared/booking.ts";
+import { SEND_LOGIN_AUTOMATICALLY } from "../_shared/bookingMessages.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -53,6 +54,8 @@ Deno.serve(async (req) => {
     const { data: cls } = await db.rpc("website_timetable");
     const place = (cls ?? []).find((c: any) => c.batch_id === result.batchId) ?? null;
 
+    // While logins aren't handed out automatically, staff share them instead.
+    if (!SEND_LOGIN_AUTOMATICALLY) return json({ status: "paid", kind: "join", username: null, password: null, class: place });
     return json({ status: "paid", kind: "join", username: result.username, password, class: place });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 500);

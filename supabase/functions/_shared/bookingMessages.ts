@@ -8,6 +8,16 @@
 //
 // No imports, so the portal's tests can check it without Deno.
 
+/**
+ * Whether a new student's app login goes out by itself once they've paid to
+ * join: the username in the family's WhatsApp confirmation, and the username
+ * and password on the website's confirmation page. Off for now, at BAM's
+ * request: the login is still made, and staff hand it out themselves from
+ * People → Logins (setting a new password there gives them one to share).
+ * Turning it back on needs no other change.
+ */
+export const SEND_LOGIN_AUTOMATICALLY = false;
+
 export interface PaidBooking {
   kind: "join" | "trial";
   /** "paid", or "error" when it was paid but couldn't be set up. */
@@ -65,7 +75,7 @@ export function familyMessage(b: PaidBooking): Message | null {
   ];
   return b.kind === "trial"
     ? message("booking_trial_confirmed", start)
-    : message("booking_batch_confirmed", [...start, ["username", b.username ?? ""]]);
+    : message("booking_batch_confirmed", SEND_LOGIN_AUTOMATICALLY ? [...start, ["username", b.username ?? ""]] : start);
 }
 
 /** The alert for staff, for every payment, and above all for one that needs their help. */

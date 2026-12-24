@@ -11,7 +11,7 @@
 // finds it done.
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { indiaWhen } from "./bookingMessages.ts";
+import { indiaWhen, SEND_LOGIN_AUTOMATICALLY } from "./bookingMessages.ts";
 import { tellPeople } from "./bookingNotify.ts";
 import { holdEnds, takesPlace } from "./places.ts";
 
@@ -291,10 +291,12 @@ async function settle(
       paid_at: new Date().toISOString(),
       student_id: student.id,
       username,
-      initial_password: password,
+      // Kept only until the confirmation page shows it, and not at all while
+      // logins aren't handed out automatically.
+      initial_password: SEND_LOGIN_AUTOMATICALLY ? password : null,
     }).eq("id", bookingId);
 
-    return { settledNow: true, result: { status: "paid", kind: "join", username, password, batchId: b.batch_id } };
+    return { settledNow: true, result: { status: "paid", kind: "join", username, password: SEND_LOGIN_AUTOMATICALLY ? password : null, batchId: b.batch_id } };
   } catch (e) {
     // The money has been taken, so this must not vanish: it stays on the
     // booking for an admin to finish by hand.
