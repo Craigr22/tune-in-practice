@@ -1937,6 +1937,7 @@ export type Database = {
           direction: string
           id: string
           kind: string
+          media_name: string | null
           phone_key: string | null
           phone_number_id: string
           picture_path: string | null
@@ -1953,6 +1954,7 @@ export type Database = {
           direction: string
           id?: string
           kind?: string
+          media_name?: string | null
           phone_key?: never
           phone_number_id: string
           picture_path?: string | null
@@ -1968,6 +1970,7 @@ export type Database = {
           direction?: string
           id?: string
           kind?: string
+          media_name?: string | null
           phone_key?: never
           phone_number_id?: string
           picture_path?: string | null
