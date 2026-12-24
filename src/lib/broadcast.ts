@@ -90,3 +90,58 @@ export function recipientsFor(people: Person[], rules: Record<string, BlankRule>
   }
   return { recipients, noNumber, shared, missing };
 }
+
+/** Who a send or campaign is for, as the People filters on Broadcasts choose it. */
+export interface AudienceFilter {
+  view: "all" | "students" | "enquiries" | "former";
+  /** An enquiry status, or "" for any. */
+  status: string;
+  /** A course name, or "" for all. */
+  course: string;
+}
+
+/** Whether someone matches the filters (the search box aside). */
+export function matchesAudience(p: Person, f: AudienceFilter): boolean {
+  if (f.view === "students" && p.kind !== "student" && p.kind !== "unplaced") return false;
+  if (f.view === "enquiries" && p.kind !== "enquiry") return false;
+  if (f.view === "former" && p.kind !== "former") return false;
+  if (f.status && p.status !== f.status) return false;
+  if (f.course && !(p.what + " " + (p.enquiry?.course ?? "")).toLowerCase().includes(f.course.toLowerCase())) return false;
+  return true;
+}
+
+/**
+ * Everyone a campaign is for: matching the filters, with a WhatsApp number,
+ * and leaving out anyone who said they're not interested unless that's who
+ * the filter asks for (as "Tick all shown" does).
+ */
+export function campaignAudience(people: Person[], f: AudienceFilter): Person[] {
+  return people.filter((p) =>
+    matchesAudience(p, f) &&
+    !!toWhatsAppNumber(p.phone) &&
+    (p.status !== "not_interested" || f.status === "not_interested"));
+}
+
+/** The filters in words: "Enquiries · Ukulele · Contacted". */
+export function describeAudience(f: AudienceFilter, statusLabel: (s: string) => string = (s) => s): string {
+  const who = { all: "Everyone", students: "Students", enquiries: "Enquiries", former: "Former students" }[f.view];
+  return [who, f.course, f.status ? statusLabel(f.status) : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * A campaign's next stage: the next people in the audience who haven't been
+ * tried yet, up to the stage size, as messages. Also how many are left after
+ * it, so the page can say when everyone has it.
+ */
+export function nextStage(
+  people: Person[],
+  f: AudienceFilter,
+  rules: Record<string, BlankRule>,
+  tried: Set<string>,
+  size: number,
+) {
+  const { recipients } = recipientsFor(campaignAudience(people, f), rules);
+  const fresh = recipients.filter((r) => !tried.has(toWhatsAppNumber(r.phone) ?? ""));
+  const stage = fresh.slice(0, Math.max(0, Math.min(size, 1000)));
+  return { stage, audience: recipients.length, remaining: fresh.length - stage.length, left: fresh.length };
+}

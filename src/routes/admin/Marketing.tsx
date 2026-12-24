@@ -4,6 +4,7 @@ import { useExpenses } from "@/hooks/useExpenses";
 import { campaignTotals } from "@/lib/adminWork";
 import { formatINR } from "@/lib/finance";
 import AddEnquiryDialog from "@/components/admin/database/AddEnquiryDialog";
+import { Campaigns } from "@/components/admin/Campaigns";
 
 export default function Marketing() {
   const people = usePeopleDatabase();
@@ -18,7 +19,8 @@ export default function Marketing() {
         <AddEnquiryDialog/>
       </div>
     </div>
-    <div className="space-y-1">
+    <Campaigns people={people.people} peopleReady={people.ready && !people.loading} />
+    <div className="space-y-1 border-t pt-5">
       <h2 className="font-semibold text-lg">Enquiries by source</h2>
       <p className="text-sm text-muted-foreground">Use the same campaign name in the enquiry source and marketing expense notes. All recorded dates are included. Trials show current status only.</p>
     </div>

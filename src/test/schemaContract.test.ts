@@ -100,7 +100,7 @@ const COLUMNS: Record<string, string[]> = {
   user_profiles: ["last_seen_at"],
   batch_plan_shifts: ["weeks", "reason"],
   whatsapp_messages: ["picture_path", "media_name"],
-  whatsapp_broadcasts: ["picture_path"],
+  whatsapp_broadcasts: ["picture_path", "campaign_id"],
 };
 
 const missing = (e: { message?: string; code?: string } | null) =>
