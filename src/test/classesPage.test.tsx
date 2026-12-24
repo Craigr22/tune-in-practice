@@ -25,6 +25,7 @@ vi.mock("@/hooks/useTeachers", () => ({
       { id: "i-vn", name: "Violin" },
       { id: "i-gt", name: "Guitar" },
       { id: "i-pn", name: "Piano" },
+      { id: "i-em", name: "Early Music" },
     ],
   }),
   useTeachers: () => ({ data: [{ id: "t1", name: "Brendan" }] }),
@@ -50,7 +51,7 @@ vi.mock("@/components/admin/BatchDetailDialog", () => ({
 // The class form loads instruments and rooms itself.
 vi.mock("@/lib/db", () => {
   const rows: Record<string, any[]> = {
-    instruments: [{ id: "i-vn", name: "Violin" }],
+    instruments: [{ id: "i-vn", name: "Violin" }, { id: "i-em", name: "Early Music" }],
     locations: [{ id: "r1", name: "Room 205" }],
   };
   return { supabase: { from: (t: string) => ({ select: () => ({ eq: async () => ({ data: rows[t] ?? [], error: null }) }) }) } };
@@ -122,6 +123,16 @@ describe("classes page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ukulele" }));
     expect(screen.getByText("BAMUK01")).toBeTruthy();
     expect(screen.queryByText("BAMVN01")).toBeNull();
+  });
+
+  it("sets up Early Music classes, starting as kids' classes for ages 3 to 6", async () => {
+    st.batches = [batch("1", { instruments: { name: "Early Music" }, code: "BAMEA01", audience: "Kids", min_age: 3, max_age: 6 })];
+    renderAt("/admin/classes?instrument=early");
+    expect(screen.getByRole("button", { name: "Early Music" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("BAMEA01")).toBeTruthy();
+    expect(screen.getByText("Ages 3–6")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Regular class" }));
+    expect(await screen.findByText('Shown on the website as "Kids · Ages 3–6".')).toBeTruthy();
   });
 
   it("closes a class to new students without touching who's in it", () => {

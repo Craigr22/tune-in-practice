@@ -111,6 +111,7 @@ describe("which instrument", () => {
     expect(instrumentKey("Violin")).toBe("violin");
     expect(instrumentKey("Guitar (acoustic)")).toBe("guitar");
     expect(instrumentKey("UKULELE")).toBe("ukulele");
+    expect(instrumentKey("Early Music")).toBe("early");
     expect(instrumentKey("Piano")).toBeNull();
     expect(instrumentKey(null)).toBeNull();
   });

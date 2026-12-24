@@ -44,9 +44,17 @@ export function parseAges(from: string, to: string): { min_age: number | null; m
   return { min_age: min, max_age: max };
 }
 
-/** The instruments this page covers, in the order they're shown. */
-export const CLASS_INSTRUMENTS = ["ukulele", "violin", "guitar"] as const;
+/** The instruments the Batches page covers, in the order they're shown; "early" is Early Music. */
+export const CLASS_INSTRUMENTS = ["ukulele", "violin", "guitar", "early"] as const;
 export type ClassInstrument = (typeof CLASS_INSTRUMENTS)[number];
+
+/** What each is called when the database doesn't have it yet. */
+export const INSTRUMENT_LABELS: Record<ClassInstrument, string> = {
+  ukulele: "Ukulele", violin: "Violin", guitar: "Guitar", early: "Early Music",
+};
+
+/** Early Music is for little ones: a new class for it starts as Kids, ages 3 to 6. */
+export const EARLY_MUSIC_DEFAULTS = { audience: "Kids", min_age: "3", max_age: "6" } as const;
 
 export function instrumentKey(name: string | null | undefined): ClassInstrument | null {
   const n = String(name ?? "").toLowerCase();
